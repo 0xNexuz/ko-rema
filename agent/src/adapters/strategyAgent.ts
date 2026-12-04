@@ -1,0 +1,281 @@
+import {
+  AgentStrategyAction,
+  AgentStrategyProposal,
+  OrderbookTelemetry,
+  ValuationDecision,
+} from "@ko-rema/shared";
+import { AgentConfig } from "../config/env.js";
+
+export interface StrategyContext {
+  deterministic: ValuationDecision;
+  telemetry: OrderbookTelemetry;
+  v2DepthUsdc: number;
+  activeOpenDebtUsdc: number;
+  minLtvBps: number;
+}
+
+export interface RawAiStrategyOutput {
+  strategyAction: AgentStrategyAction;
+  proposedLtvBps: number;
+  proposedApprovedUsdc: number;
+  exitVenuePreference: "saucerswap_v2" | "saucerswap_v3" | "combined";
+  preemptiveUnwindPct: number;
+  reasoning: string;
+}
+
+/**
+ * Deterministic Safety Invariant Verifier.
+ * The AI Strategy Agent has genuine decision authority (tightening LTV proactively on
+ * bearish orderbook skew, downsizing on high trade velocity, choosing exit venue split,
+ * recommending preemptive unwinds), but CANNOT EVER breach the deterministic safety envelope.
+ */
+export function verifyAndClampStrategy(
+  raw: RawAiStrategyOutput,
+  ctx: StrategyContext,
+  modelUsed: string
+): AgentStrategyProposal {
+  const d = ctx.deterministic;
+
+  // Hard Invariant 1: Manipulation guard is non-negotiable
+  if (d.manipulationFlagged || d.circuitBreakerTriggered) {
+    const overridden = raw.strategyAction !== "CIRCUIT_BREAKER_PAUSE" || raw.proposedApprovedUsdc > 0;
+    return {
+      strategyAction: "CIRCUIT_BREAKER_PAUSE",
+      proposedLtvBps: 0,
+      proposedApprovedUsdc: 0,
+      exitVenuePreference: d.exitQuote.venue,
+      preemptiveUnwindPct: 0,
+      reasoning: raw.reasoning,
+      modelUsed,
+      clampedByGuardrail: overridden,
+      guardrailNote: overridden
+        ? "Guardrail enforced mandatory CIRCUIT_BREAKER_PAUSE due to oracle-vs-exit spot divergence."
+        : undefined,
+    };
+  }
+
+  // Hard Invariant 2: Market paused or zero safe capacity cannot be overridden
+  if (d.action === "REJECT" || d.maxLoanUsdc <= 0) {
+    const overridden = raw.proposedApprovedUsdc > 0;
+    return {
+      strategyAction: "REJECT",
+      proposedLtvBps: 0,
+      proposedApprovedUsdc: 0,
+      exitVenuePreference: d.exitQuote.venue,
+      preemptiveUnwindPct: 0,
+      reasoning: raw.reasoning,
+      modelUsed,
+      clampedByGuardrail: overridden,
+      guardrailNote: overridden
+        ? `Guardrail enforced REJECT (${d.reasonCode}).`
+        : undefined,
+    };
+  }
+
+  let clamped = false;
+  const notes: string[] = [];
+
+  // Hard Invariant 3: AI may tighten LTV below deterministic ceiling, never loosen above it
+  let safeLtvBps = Math.round(raw.proposedLtvBps);
+  if (!Number.isFinite(safeLtvBps) || safeLtvBps > d.effectiveLtvBps) {
+    safeLtvBps = d.effectiveLtvBps;
+    clamped = true;
+    notes.push(`LTV clamped to deterministic ceiling ${(d.effectiveLtvBps / 100).toFixed(1)}%`);
+  }
+  if (safeLtvBps < 0) safeLtvBps = 0;
+
+  // Compute AI's LTV-bounded max loan, then clamp against deterministic maxLoanUsdc & requestedUsdc
+  const aiLtvLoanCeiling = Math.round(((d.collateralValueUsdc * safeLtvBps) / 10_000) * 1e6) / 1e6;
+  const absoluteCeiling = Math.min(d.maxLoanUsdc, d.requestedUsdc, aiLtvLoanCeiling);
+
+  let safeApprovedUsdc = Math.round(raw.proposedApprovedUsdc * 1e6) / 1e6;
+  if (!Number.isFinite(safeApprovedUsdc) || safeApprovedUsdc > absoluteCeiling) {
+    safeApprovedUsdc = absoluteCeiling;
+    clamped = true;
+    notes.push(`Approved USDC clamped to safety ceiling $${absoluteCeiling.toFixed(2)}`);
+  }
+  if (safeApprovedUsdc < 0) safeApprovedUsdc = 0;
+
+  let action = raw.strategyAction;
+  if (safeApprovedUsdc === 0 && action !== "REJECT" && action !== "CIRCUIT_BREAKER_PAUSE") {
+    action = "REJECT";
+  } else if (safeApprovedUsdc < d.requestedUsdc && action === "APPROVE") {
+    action = "DOWNSIZE_APPROVE";
+  }
+
+  const safeUnwindPct = Math.max(0, Math.min(100, Number(raw.preemptiveUnwindPct) || 0));
+
+  return {
+    strategyAction: action,
+    proposedLtvBps: safeLtvBps,
+    proposedApprovedUsdc: safeApprovedUsdc,
+    exitVenuePreference: raw.exitVenuePreference || d.exitQuote.venue,
+    preemptiveUnwindPct: safeUnwindPct,
+    reasoning: raw.reasoning,
+    modelUsed,
+    clampedByGuardrail: clamped,
+    guardrailNote: notes.length > 0 ? notes.join("; ") : undefined,
+  };
+}
+
+/**
+ * Autonomous AI Strategy Brain for Ko-Rema.
+ * Synthesizes live SaucerSwap V2 depth, V3 orderbook skew/spread/trade velocity,
+ * oracle-vs-exit drift, and active portfolio exposure to decide lending & defense strategy
+ * inside the deterministic safety envelope.
+ */
+export class StrategyAgent {
+  constructor(private readonly config: AgentConfig) {}
+
+  isConfigured(): boolean {
+    if (this.config.llmProvider === "gemini") return Boolean(this.config.geminiApiKey);
+    return Boolean(this.config.openaiApiKey);
+  }
+
+  async decideStrategy(ctx: StrategyContext): Promise<AgentStrategyProposal> {
+    if (!this.isConfigured()) {
+      throw new Error(
+        `AI Strategy Brain requires a live LLM API key. Set ${
+          this.config.llmProvider === "gemini" ? "GEMINI_API_KEY" : "OPENAI_API_KEY"
+        } in .env (no hardcoded fallback strategies allowed).`
+      );
+    }
+
+    const prompt = this.buildPrompt(ctx);
+    const rawText =
+      this.config.llmProvider === "gemini"
+        ? await this.callGemini(prompt)
+        : await this.callOpenAi(prompt);
+
+    const parsed = this.parseJsonOutput(rawText);
+    const modelUsed =
+      this.config.llmProvider === "gemini"
+        ? `gemini:${this.config.geminiModel}`
+        : `openai:${this.config.openaiModel}`;
+
+    return verifyAndClampStrategy(parsed, ctx, modelUsed);
+  }
+
+  private buildPrompt(ctx: StrategyContext): string {
+    const d = ctx.deterministic;
+    const t = ctx.telemetry;
+    return JSON.stringify(
+      {
+        role: "Ko-Rema Autonomous Hedera DeFi Risk & Strategy Agent",
+        instruction:
+          "Synthesize live SaucerSwap V2 depth, V3 orderbook skew/spread/trade velocity, oracle-vs-exit divergence, and active book exposure. Choose a real risk strategy strictly WITHIN the deterministic safety envelope. You MAY tighten LTV or downsize further if orderbook skew is negative, spread is wide, or book concentration is high. Return ONLY valid JSON matching the outputSchema.",
+        liveTelemetry: {
+          market: d.collateralSymbol,
+          collateralAmount: d.collateralAmount,
+          requestedUsdc: d.requestedUsdc,
+          oraclePriceUsd: d.oraclePriceUsd,
+          oracleValueUsdc: d.oracleValueUsdc,
+          exitQuote: d.exitQuote,
+          spotDivergenceBps: d.spotDivergenceBps,
+          totalHaircutBps: d.haircutBps,
+          v2PoolDepthUsdc: ctx.v2DepthUsdc,
+          v3Orderbook: t,
+          activeBookDebtUsdc: ctx.activeOpenDebtUsdc,
+        },
+        deterministicGuardrails: {
+          maxSafeLtvBps: d.effectiveLtvBps,
+          minLtvBps: ctx.minLtvBps,
+          liquidationCapacityUsdc: d.liquidationCapacityUsdc,
+          maxSafeLoanUsdc: d.maxLoanUsdc,
+          manipulationFlagged: d.manipulationFlagged,
+          deterministicAction: d.action,
+          deterministicReasonCode: d.reasonCode,
+        },
+        outputSchema: {
+          strategyAction:
+            "APPROVE | PROACTIVE_TIGHTEN_LTV | DOWNSIZE_APPROVE | PREEMPTIVE_PARTIAL_UNWIND | ROUTE_V2_V3_SPLIT | CIRCUIT_BREAKER_PAUSE | REJECT",
+          proposedLtvBps: "integer <= maxSafeLtvBps",
+          proposedApprovedUsdc: "number <= maxSafeLoanUsdc",
+          exitVenuePreference: "saucerswap_v2 | saucerswap_v3 | combined",
+          preemptiveUnwindPct: "0-100 (0 for new borrows unless pre-emptive unwind advised)",
+          reasoning: "2 concise sentences referencing the exact live numbers and orderbook signals",
+        },
+      },
+      null,
+      2
+    );
+  }
+
+  private async callGemini(prompt: string): Promise<string> {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      this.config.geminiModel
+    )}:generateContent?key=${encodeURIComponent(this.config.geminiApiKey)}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(15_000),
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          temperature: 0.15,
+          maxOutputTokens: 300,
+        },
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(`Gemini Strategy API error HTTP ${res.status}: ${await res.text()}`);
+    }
+    const json = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) throw new Error("Gemini Strategy API returned empty response");
+    return text;
+  }
+
+  private async callOpenAi(prompt: string): Promise<string> {
+    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${this.config.openaiApiKey}`,
+      },
+      signal: AbortSignal.timeout(15_000),
+      body: JSON.stringify({
+        model: this.config.openaiModel,
+        response_format: { type: "json_object" },
+        temperature: 0.15,
+        max_tokens: 300,
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are Ko-Rema, an autonomous DeFi credit & risk agent on Hedera. Output strictly valid JSON.",
+          },
+          { role: "user", content: prompt },
+        ],
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(`OpenAI Strategy API error HTTP ${res.status}: ${await res.text()}`);
+    }
+    const json = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const text = json.choices?.[0]?.message?.content;
+    if (!text) throw new Error("OpenAI Strategy API returned empty response");
+    return text;
+  }
+
+  private parseJsonOutput(rawText: string): RawAiStrategyOutput {
+    const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+    const parsed = JSON.parse(cleaned) as Partial<RawAiStrategyOutput>;
+    if (!parsed.strategyAction || typeof parsed.reasoning !== "string") {
+      throw new Error(`Invalid JSON strategy payload from LLM: ${cleaned}`);
+    }
+    return {
+      strategyAction: parsed.strategyAction,
+      proposedLtvBps: Number(parsed.proposedLtvBps ?? 0),
+      proposedApprovedUsdc: Number(parsed.proposedApprovedUsdc ?? 0),
+      exitVenuePreference: parsed.exitVenuePreference ?? "combined",
+      preemptiveUnwindPct: Number(parsed.preemptiveUnwindPct ?? 0),
+      reasoning: parsed.reasoning,
+    };
+  }
+}
