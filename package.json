@@ -1,0 +1,27 @@
+{
+  "name": "ko-rema",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ko-Rema — Autonomous exit-priced lending protocol on Hedera with SaucerSwap V2/V3 liquidity underwriting, HCS audit trails, and ENSv2 live risk records.",
+  "workspaces": [
+    "shared",
+    "contracts",
+    "agent",
+    "web"
+  ],
+  "scripts": {
+    "build:shared": "npm --workspace=shared run build",
+    "compile:contracts": "npm --workspace=contracts run compile",
+    "test:contracts": "npm --workspace=contracts run test",
+    "test:agent": "npm --workspace=agent run test",
+    "build:agent": "npm --workspace=agent run build",
+    "build:web": "npm --workspace=web run build",
+    "dev:agent": "npm --workspace=agent run dev",
+    "dev:web": "npm --workspace=web run dev",
+    "test": "npm run test:contracts && npm run test:agent",
+    "build": "npm run build:shared && npm run compile:contracts && npm run build:agent && npm run build:web"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
