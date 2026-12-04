@@ -1,0 +1,77 @@
+import type {
+  AgentEnsIdentity,
+  EnrichedPosition,
+  HcsAuditRecord,
+  MarketEnsRecords,
+  MarketKey,
+  MarketSnapshot,
+  ValuationDecision,
+} from "@ko-rema/shared";
+
+const API_BASE =
+  process.env.NEXT_PUBLIC_AGENT_API_URL || "http://localhost:4000";
+
+export interface MarketWithEns extends MarketSnapshot {
+  oracleSource?: string;
+  ensRecords?: MarketEnsRecords | null;
+}
+
+export interface LogEntry {
+  topicId: string;
+  sequenceNumber: number;
+  hcsRef: string;
+  consensusTimestamp: string;
+  record: HcsAuditRecord;
+}
+
+async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers || {}),
+    },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.error || `API returned HTTP ${res.status}`);
+  }
+  return (await res.json()) as T;
+}
+
+export function fetchMarkets() {
+  return apiFetch<{ markets: MarketWithEns[] }>("/api/markets");
+}
+
+export function fetchQuote(payload: {
+  marketKey: MarketKey;
+  collateralAmount: number;
+  requestedUsdc: number;
+}) {
+  return apiFetch<{ decision: ValuationDecision }>("/api/quote", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchPositions(borrower?: string) {
+  const qs = borrower ? `?borrower=${encodeURIComponent(borrower)}` : "";
+  return apiFetch<{ positions: EnrichedPosition[] }>(`/api/positions${qs}`);
+}
+
+export function fetchLogs(topicId?: string) {
+  const qs = topicId ? `?topicId=${encodeURIComponent(topicId)}` : "";
+  return apiFetch<{ logs: LogEntry[] }>(`/api/logs${qs}`);
+}
+
+export function fetchEnsSummary() {
+  return apiFetch<{
+    rootDomain: string;
+    network: string;
+    universalResolver: string;
+    permissionedResolver: string | null;
+    agentIdentity: AgentEnsIdentity;
+    markets: MarketEnsRecords[];
+  }>("/api/ens");
+}
