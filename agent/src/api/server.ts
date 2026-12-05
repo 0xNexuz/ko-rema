@@ -1,6 +1,6 @@
 import express from "express";
 import cors from "cors";
-import { MarketKey } from "@ko-rema/shared";
+import { HEDERA_MAINNET_CONTRACTS, MarketKey } from "@ko-rema/shared";
 import { AgentConfig } from "../config/env.js";
 import { EnsV2Adapter } from "../adapters/ensv2.js";
 import { HcsPublisher } from "../adapters/hcs.js";
@@ -89,8 +89,11 @@ export function createApiServer(deps: {
     const results = await Promise.all([
       probe("coingecko", () => get("https://api.coingecko.com/api/v3/simple/price?ids=hbarx&vs_currencies=usd")),
       probe("coinbase", () => get("https://api.coinbase.com/v2/prices/HBAR-USD/spot")),
+      probe("kucoin", () => get("https://api.kucoin.com/api/v1/market/orderbook/level1?symbol=HBAR-USDT")),
+      probe("defillama", () => get("https://coins.llama.fi/prices/current/coingecko:hbarx")),
+      probe("coinpaprika", () => get("https://api.coinpaprika.com/v1/tickers/sauce-saucerswap")),
       probe("saucerswap_pools_api", () => get("https://api.saucerswap.finance/v2/pools")),
-      probe("saucerswap_orderbook_api", () => get("https://orderbook-api.saucerswap.finance")),
+      probe("saucerswap_orderbook_api", () => get(`${HEDERA_MAINNET_CONTRACTS.saucerSwapV3OrderbookApi}/books`)),
       probe("rpc_thirdweb", () => rpc("https://295.rpc.thirdweb.com")),
       probe("rpc_linkpool", () => rpc("https://hedera.linkpool.pro")),
       probe("rpc_hashio_testnet", () => rpc(deps.config.hederaRpcUrl)),

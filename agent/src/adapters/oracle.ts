@@ -99,6 +99,16 @@ export class OracleAdapter {
       };
     }
 
+    const llama = await this.fetchLlama().catch(() => ({}) as Record<string, { usd: number; at: number }>);
+    const ll = llama[COINGECKO_IDS[marketKey]];
+    if (valid(ll?.usd)) {
+      return {
+        priceUsd: ll!.usd,
+        source: `Independent: DefiLlama price API (${COINGECKO_IDS[marketKey]})`,
+        updatedAt: ll!.at,
+        replayActive: false,
+      };
+    }
     if (valid(cg?.usd)) {
       return {
         priceUsd: cg!.usd,
@@ -114,6 +124,29 @@ export class OracleAdapter {
       }
     }
     throw new Error(`No independent price available for ${marketKey}`);
+  }
+
+  private llamaCache: { fetchedAt: number; prices: Record<string, { usd: number; at: number }> } | null = null;
+  /** DefiLlama's free price API (CoinGecko-sourced, served from DefiLlama, no key, not rate limited per IP like CoinGecko). */
+  private async fetchLlama(): Promise<Record<string, { usd: number; at: number }>> {
+    if (this.llamaCache && Date.now() - this.llamaCache.fetchedAt < 90_000) return this.llamaCache.prices;
+    try {
+      const ids = Object.values(COINGECKO_IDS).map((id) => `coingecko:${id}`).join(",");
+      const res = await fetch(`https://coins.llama.fi/prices/current/${ids}`, { signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) throw new Error(`DefiLlama HTTP ${res.status}`);
+      const json = (await res.json()) as { coins?: Record<string, { price?: number; timestamp?: number }> };
+      const prices: Record<string, { usd: number; at: number }> = {};
+      for (const [k, v] of Object.entries(json.coins ?? {})) {
+        if (typeof v?.price === "number") {
+          prices[k.replace("coingecko:", "")] = { usd: v.price, at: v.timestamp ?? Math.floor(Date.now() / 1000) };
+        }
+      }
+      this.llamaCache = { fetchedAt: Date.now(), prices };
+      return prices;
+    } catch (err) {
+      if (this.llamaCache && Date.now() - this.llamaCache.fetchedAt < 30 * 60_000) return this.llamaCache.prices;
+      throw err;
+    }
   }
 
   private async fetchKucoinHbar(): Promise<number> {
