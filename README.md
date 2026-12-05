@@ -1,8 +1,10 @@
 # Ko-Rema
 
-> **An oracle can lie. A market can't.** Ko-Rema lends against the exit, not the price.
+> **Every lender reads a price as a fact. Ko-Rema treats it as a claim.**
 
-Ko-Rema is an AI lending agent on Hedera. You deposit a token as collateral and borrow USDC against it. Before lending, the agent checks what your collateral would **actually sell for right now** on SaucerSwap, and lends against that figure instead of trusting a quoted price.
+Ko-Rema is an AI lending agent on Hedera. You deposit HBARX, HBAR or SAUCE and borrow USDC. Before it lends, and while your loan is open, the agent asks one question every lender skips: **is this price real?** It checks the exchanges, the real SaucerSwap sell quote for your exact size, and what it would cost someone to fake the price, then acts differently depending on the answer.
+
+**[Try to fool it →](https://korema.vercel.app/lab)** Five attacks and crashes, decided live by the agent next to what a naive lender does.
 
 **Live app:** [korema.vercel.app](https://korema.vercel.app) · **Repository:** [0xNexuz/ko-rema](https://github.com/0xNexuz/ko-rema) · **Agent status:** [ko-rema-agent.onrender.com/health](https://ko-rema-agent.onrender.com/health)
 
@@ -19,6 +21,20 @@ On July 11, 2026, Bonzo Lend, the largest lending app on Hedera, lost about **$9
 Bonzo's own contracts worked exactly as designed. The flaw was the question they asked: *"what does the price feed say this is worth?"*
 
 Ko-Rema asks a different question: *"if I had to sell this collateral right now, how much USDC would I really get?"* Nobody could have sold $3 of SAUCE for $9 million, so a lender that checks the exit would have refused the loan. We built that lender, then replayed the same attack against it on Hedera testnet. It refused the loan, paused the market, and logged why. The transactions are linked [below](#proof-it-works).
+
+---
+
+## How it tells a real price from a fake one
+
+| What is happening | The evidence | A naive lender | Ko-Rema |
+|---|---|---|---|
+| Fake oracle price (the Bonzo attack) | The oracle jumps, the pool and the exchanges don't | Lends against it, loses the loan | **Refuses and pauses the market** |
+| Pumped SaucerSwap pool | The pool jumps, the exchanges don't | Lends against the pumped price | **Refuses and pauses the market** |
+| Everything faked at once by a funded attacker | Every price agrees | Lends against it | **Lends only what is cheaper than faking the price.** It measures live what it would cost to push the pool and every exchange book far enough to profit (SAUCE today: about $7,500; HBAR and HBARX: over $1M) and keeps total lending in the market under half of that |
+| Pool dumped to force liquidations | The pool crashes 45%, the exchanges don't, the loan is still safe at the exchange price | Sells the collateral into the crash, handing it to the attacker cheap | **Holds.** The one time it overrules its own liquidation rule, inside limits from its rulebook (30 minutes, exchange health above 1.05, re-checked every 3 minutes) |
+| Real crash | Pool and exchanges fall together | Dumps everything at once | **Liquidates in chunks** sized to live SaucerSwap depth |
+
+Each row is a button on the [Lab page](https://korema.vercel.app/lab): it takes today's live market, changes one thing, and runs the agent's real code and model. The first row also runs for real on Hedera testnet from the Borrow page.
 
 ---
 
@@ -50,6 +66,9 @@ There are two layers. The AI chooses the strategy; fixed rules decide what it is
 | Maximum loan-to-value, reduced as the exit gets worse | 70%, down to 35% |
 | Maximum loan-to-value is also capped so every loan opens with exit health of at least 1.25 (above the 1.15 point where the AI starts defending) | per market: HBARX 65.6%, HBAR 68%, SAUCE 62.4% |
 | Liquidation capacity is shared: debt already open in a market counts against it | always |
+| Total lending in a market stays under half the live cost to fake its price (pool + every exchange book the oracle reads) | always |
+| The oracle takes the lowest exchange source, so an attacker has to push every book | always |
+| May hold a loan below health 1 only if the pool is 15%+ below the exchanges, the exchange health is at least 1.05 and the hold has lasted under 30 minutes | from the rulebook |
 | Never use an oracle price older than its limit | 2 min for exchange prices, 48 h for Stader's daily rate |
 | Never lend more than could be sold within this much slippage | 3% |
 | Hard cap per loan | $500 testnet, $25 mainnet |
@@ -73,6 +92,7 @@ Everything below ran on Hedera testnet and can be checked on HashScan.
 | Bonzo attack replay from the app button: oracle pushed to an absurd SAUCE price, $500 asked against 250 SAUCE | Loan **rejected** 13 seconds later, SAUCE market **paused**, `sauce.ko-rema.eth` set to `paused` | [oracle spike](https://hashscan.io/testnet/transaction/0x37bc2a2e2890bbd3f033a93aeba3b26afec79a78bf32c49ae62f1c9650a11a89) · [attack request](https://hashscan.io/testnet/transaction/0xc3a26929a86a1ecfcfe852bf7a783f0c4abef51998d5c02c4d1a68dc4b694ccd) · [reject](https://hashscan.io/testnet/transaction/0x6f2fce5d1266d6dc6c8154b03b387f4705eca74c6b5032d9f3d38d60bf626b44) · [pause](https://hashscan.io/testnet/transaction/0x16dc15a7534346cfe03664c6aa0ef73d982e2626e0f31007a12588f4155d1b5f) · [logged reason](https://hashscan.io/testnet/topic/0.0.11742474) |
 | After a replay, the oracle and the real sell price agreed again | Market **reopened by the agent** on its own and logged why | [unpause](https://hashscan.io/testnet/transaction/0x5cbe4db6d88803925571a759776482460b3db049870d2347801db79fdbc2671b) |
 | A SAUCE loan whose exit health was 1.138, inside the 1.15 warning band (it was opened at the full limit before the 1.25 opening health rule existed) | The AI chose a **partial unwind of 30%**: "Selling 30% collateral would repay $115.37 debt, improving health to 1.253." The agent re-quoted that exact chunk on SaucerSwap ($115.47) and sold it on chain | [loan approved](https://hashscan.io/testnet/transaction/0xe524b90cf7d99ff617c8bea73e6ff8cb7b71bf6eb089c22dc063f06831c52ff7) · [AI decision on HCS](https://hashscan.io/testnet/topic/0.0.11742474) · [unwind sale](https://hashscan.io/testnet/transaction/0x1b2d7c09e4a389c9d688b7c3a93443750569ac651f43ca2ad531d68c377a33ee) |
+| Lab scenario "dumped pool" run on the deployed agent | The model chose **HOLD**: "The pool is 44.9% below exchange prices while exchange health is 1.250, indicating a manufactured dump." Logged as a simulation | [agent topic](https://hashscan.io/testnet/topic/0.0.11742470) (message 8) |
 
 **What is real and what is not.**
 
