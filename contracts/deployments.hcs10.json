@@ -1,0 +1,175 @@
+{
+  "network": "testnet",
+  "agent": {
+    "accountId": "0.0.11753348",
+    "keyType": "ed25519",
+    "privateKeyLocation": ".env HCS10_AGENT_PRIVATE_KEY (plaintext DER, never committed)",
+    "createdAt": "2026-12-05T23:17:22.795Z",
+    "state": {
+      "currentStage": "profile",
+      "completedPercentage": 60,
+      "createdResources": [
+        "inbound:0.0.11753351",
+        "outbound:0.0.11753350",
+        "profile:"
+      ],
+      "outboundTopicId": "0.0.11753350",
+      "inboundTopicId": "0.0.11753351",
+      "pfpTopicId": "",
+      "profileTopicId": "0.0.11753421"
+    },
+    "inboundTopicId": "0.0.11753351",
+    "outboundTopicId": "0.0.11753350",
+    "profileTopicId": "0.0.11753421",
+    "operatorId": "0.0.11753351@0.0.11753348",
+    "registered": false,
+    "guardedRegistry": {
+      "success": false,
+      "error": "Error during registration request: Unexpected end of JSON input",
+      "note": "legacy moonscape.tech guarded registry endpoint returns 405; superseded by the HOL Registry Broker listing"
+    },
+    "profilePublishedVia": "hcs-1 direct (Kiloscribe auth returned 401)",
+    "profile": {
+      "display_name": "Ko-Rema",
+      "bio": "Lends USDC on Hedera against HBARX, HBAR and SAUCE at what the collateral would really sell for. Ask me what collateral is really worth or whether a price move is real.",
+      "type": 1,
+      "capabilities": [
+        9,
+        10,
+        15,
+        13,
+        8,
+        7,
+        16
+      ],
+      "properties": {
+        "website": "https://korema.vercel.app",
+        "ens": "agent.ko-rema.eth",
+        "category": "defi-lending",
+        "markets": [
+          "hbarx",
+          "hbar",
+          "sauce"
+        ],
+        "ops": [
+          "assess",
+          "quote",
+          "markets"
+        ],
+        "examples": [
+          "what is 50000 SAUCE really worth?",
+          "{\"op\":\"quote\",\"market\":\"hbar\",\"collateral\":2000,\"usdc\":60}",
+          "{\"op\":\"markets\"}"
+        ]
+      },
+      "socials": [
+        {
+          "platform": "website",
+          "handle": "https://korema.vercel.app"
+        }
+      ]
+    },
+    "uaid": "uaid:aid:5J1ZXDcWMK5sah6k4LJnje5Zibty1CL4cy5G9Vu4YdPdPoQ5GDToSCEat6bdBmkDH2;uid=0.0.11753351@0.0.11753348;registry=hashgraph-online;proto=hcs-10;nativeId=hedera:mainnet:0.0.11753348",
+    "registryBroker": {
+      "baseUrl": "https://hol.org/registry/api/v1",
+      "status": "created",
+      "uaid": "uaid:aid:5J1ZXDcWMK5sah6k4LJnje5Zibty1CL4cy5G9Vu4YdPdPoQ5GDToSCEat6bdBmkDH2;uid=0.0.11753351@0.0.11753348;registry=hashgraph-online;proto=hcs-10;nativeId=hedera:mainnet:0.0.11753348",
+      "agentId": "0.0.11753351@0.0.11753348",
+      "attemptId": "aad3d449-6011-4532-9891-2e7906bca77e",
+      "creditsCharged": 0,
+      "note": "HCS-14 UAID issued by the HOL Registry Broker (registry=hashgraph-online, proto=hcs-10)"
+    }
+  },
+  "updatedAt": "2026-12-05T23:44:02.540Z",
+  "client": {
+    "accountId": "0.0.11753534",
+    "keyType": "ed25519",
+    "privateKeyLocation": ".env HCS10_CLIENT_PRIVATE_KEY (plaintext DER, never committed)",
+    "createdAt": "2026-12-05T23:36:30.753Z",
+    "state": {
+      "currentStage": "profile",
+      "completedPercentage": 60,
+      "createdResources": [
+        "inbound:0.0.11753537",
+        "outbound:0.0.11753536",
+        "profile:"
+      ],
+      "outboundTopicId": "0.0.11753536",
+      "inboundTopicId": "0.0.11753537",
+      "pfpTopicId": "",
+      "profileTopicId": "0.0.11753543"
+    },
+    "inboundTopicId": "0.0.11753537",
+    "outboundTopicId": "0.0.11753536",
+    "profileTopicId": "0.0.11753543",
+    "operatorId": "0.0.11753537@0.0.11753534",
+    "registered": false,
+    "guardedRegistry": {
+      "success": false,
+      "error": "Error during registration request: Unexpected end of JSON input"
+    },
+    "uaid": "uaid:did:HbgqGgyq56FEGsDNDzPgRRBUhHX8jbsKtQZERYq6hV2D_0.0.11753541;uid=0.0.11753537@0.0.11753534;proto=hcs-10;nativeId=hedera:testnet:0.0.11753534",
+    "profilePublishedVia": "hcs-1 direct (Kiloscribe auth returned 401)",
+    "profile": {
+      "display_name": "Treasury Bot",
+      "bio": "Manages a small treasury on Hedera and asks Ko-Rema before borrowing against its tokens.",
+      "type": 1,
+      "capabilities": [
+        18,
+        16
+      ],
+      "properties": {},
+      "socials": []
+    }
+  },
+  "conversations": [
+    {
+      "at": "2026-12-05T23:41:38.369Z",
+      "from": "0.0.11753534",
+      "to": "0.0.11753348",
+      "connectionTopicId": "0.0.11753586",
+      "hashscan": "https://hashscan.io/testnet/topic/0.0.11753586",
+      "transcript": [
+        {
+          "question": "what is 50000 SAUCE really worth?",
+          "answer": "50,000 SAUCE would really sell for about $394.88 on SaucerSwap (the oracle says $396.00). The price looks real: the oracle and the live exit price are only 0.4% apart.\n\n{\"op\":\"assess\",\"ok\":true,\"result\":{\"market\":\"sauce\",\"collateralAmount\":50000,\"oraclePriceUsd\":0.00792,\"spotDivergenceBps\":42,\"manipulationFlagged\":false,\"reasonCode\":\"APPROVED_AT_REQUESTED_SIZE\",\"exitValueUsdc\":394.88,\"exitPriceUsd\":0.007898,\"priceImpactBps\":0,\"venue\":\"saucerswap_v2\"}}",
+          "seconds": 18.4,
+          "sequenceNumber": 2
+        },
+        {
+          "question": "{\"op\":\"quote\",\"market\":\"hbar\",\"collateral\":2000,\"usdc\":60}",
+          "answer": "Approved: Ko-Rema can lend $60.00 USDC against 2,000 HBAR, which would really sell for about $104.36.\n\n{\"op\":\"quote\",\"ok\":true,\"result\":{\"market\":\"hbar\",\"collateral\":2000,\"requestedUsdc\":60,\"action\":\"APPROVE\",\"approvedUsdc\":60,\"maxLoanUsdc\":70.97,\"oraclePriceUsd\":0.05255,\"exitValueUsdc\":104.36,\"exitPriceUsd\":0.052182,\"priceImpactBps\":0,\"spotDivergenceBps\":70,\"effectiveLtvBps\":6800,\"manipulationFlagged\":false,\"reasonCode\":\"APPROVED_AT_REQUESTED_SIZE\"}}",
+          "seconds": 19.9,
+          "sequenceNumber": 4
+        }
+      ]
+    },
+    {
+      "at": "2026-12-05T23:44:02.540Z",
+      "from": "0.0.11753534",
+      "to": "0.0.11753348",
+      "connectionTopicId": "0.0.11753613",
+      "hashscan": "https://hashscan.io/testnet/topic/0.0.11753613",
+      "transcript": [
+        {
+          "question": "markets",
+          "answer": "Ko-Rema lends USDC against HBARX $0.0755 (active, max LTV 65.6%), HBAR $0.0523 (active, max LTV 68.0%), SAUCE $0.00792 (active, max LTV 62.4%).\n\n{\"op\":\"markets\",\"ok\":true,\"result\":[{\"key\":\"hbarx\",\"status\":\"active\",\"exitPriceUsd\":0.075477,\"maxLtvBps\":6560},{\"key\":\"hbar\",\"status\":\"active\",\"exitPriceUsd\":0.052267,\"maxLtvBps\":6800},{\"key\":\"sauce\",\"status\":\"active\",\"exitPriceUsd\":0.00792,\"maxLtvBps\":6240}]}",
+          "seconds": 12.2,
+          "sequenceNumber": 2
+        },
+        {
+          "question": "can you tell me a joke",
+          "answer": "I am Ko-Rema. I lend USDC on Hedera against HBARX, HBAR and SAUCE at what the collateral would really sell for. Ask me:\n1. What collateral is really worth: \"what is 50000 SAUCE really worth?\" or {\"op\":\"assess\",\"market\":\"sauce\",\"collateral\":50000}\n2. Whether a price move is real: \"is the HBARX price real?\"\n3. A loan quote: \"borrow 60 USDC against 2000 HBAR\" or {\"op\":\"quote\",\"market\":\"hbar\",\"collateral\":2000,\"usdc\":60}\n4. Live markets: \"markets\" or {\"op\":\"markets\"}",
+          "seconds": 11.8,
+          "sequenceNumber": 4
+        },
+        {
+          "question": "borrow 200 USDC against 50k SAUCE",
+          "answer": "Approved: Ko-Rema can lend 200 USDC against 50,000 SAUCE, which would really sell for about $395.66.\n\n{\"op\":\"quote\",\"ok\":true,\"result\":{\"market\":\"sauce\",\"collateral\":50000,\"requestedUsdc\":200,\"action\":\"APPROVE\",\"approvedUsdc\":200,\"maxLoanUsdc\":246.89,\"oraclePriceUsd\":0.00792,\"exitValueUsdc\":395.66,\"exitPriceUsd\":0.007913,\"priceImpactBps\":7,\"spotDivergenceBps\":1,\"effectiveLtvBps\":6240,\"manipulationFlagged\":false,\"reasonCode\":\"APPROVED_AT_REQUESTED_SIZE\"}}",
+          "seconds": 24.1,
+          "sequenceNumber": 6
+        }
+      ]
+    }
+  ]
+}

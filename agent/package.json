@@ -15,10 +15,16 @@
     "verify:live": "tsx ../scripts/verify-live.ts",
     "demo:attack": "tsx ../scripts/replay-bonzo-attack.ts",
     "demo:liquidate": "tsx ../scripts/run-live-liquidation.ts",
-    "demo:drain": "tsx ../scripts/simulate-depth-drain.ts"
+    "demo:drain": "tsx ../scripts/simulate-depth-drain.ts",
+    "setup:policy": "tsx ../scripts/setup-policy.ts",
+    "setup:borrowers": "tsx ../scripts/setup-borrowers.ts",
+    "register:erc8004": "tsx ../scripts/register-erc8004.ts",
+    "register:hcs10": "tsx ../scripts/register-hcs10.ts",
+    "ask:korema": "tsx ../scripts/ask-korema.ts"
   },
   "dependencies": {
     "@hashgraph/sdk": "^2.58.0",
+    "@hashgraphonline/standards-sdk": "^0.1.192",
     "@ko-rema/shared": "*",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
