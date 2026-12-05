@@ -45,6 +45,7 @@ export function createApiServer(deps: {
   app.get("/health", (_req, res) => {
     res.json({
       service: "ko-rema-agent",
+      commit: (process.env.RENDER_GIT_COMMIT || "local").slice(0, 7),
       network: deps.config.hederaNetwork,
       ensRoot: deps.config.ensRootDomain,
       agentEnsName: deps.config.agentEnsName,
