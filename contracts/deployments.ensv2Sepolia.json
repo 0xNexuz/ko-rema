@@ -16,5 +16,51 @@
     "hbarx.ko-rema.eth": "already-published",
     "hbar.ko-rema.eth": "0xa06cb68b669db9885d80dc4dbe9e742ac162aa446fb1b7b943fac47dae464bcd",
     "sauce.ko-rema.eth": "0x7fa0055cc155cab994e9a247effedeabfe6e5e1b95d74e109419d9c26f3bd643"
-  }
+  },
+  "ethRegistry": "0xD4eBcbBdF463C9c45784603Db0dDD499BC44A8B4",
+  "ethRegistrar": "0xf633e7FC17e2bbE0D0965D18ec1821dcB754a3d3",
+  "userRegistryImpl": "0x0822d199699f0a9D378617817a1439663234a126",
+  "koRemaUserRegistry": "0xec9E887938A8B5B085c00C0d2435754Fa1c5a972",
+  "rootName": "ko-rema.eth",
+  "subnames": [
+    "agent.ko-rema.eth",
+    "hbarx.ko-rema.eth",
+    "hbar.ko-rema.eth",
+    "sauce.ko-rema.eth"
+  ],
+  "registrationTxs": {
+    "deployUserRegistry": "0x52e5ffb92670dd82978a80c9e02d804325079cc0191b988a6f5746390ad6c0b3",
+    "commit": "0x7e9e61e7487dbd48c524ed1ce7817973d8db16cb553941018c3e0fe4d668a0c1",
+    "mintUsdc": "0x4739da6931c2b0ccd0e5327b98d270cd02e438b1670b940add48ee3eb0090d89",
+    "approveUsdc": "0xe9b2d7332d067ec30be02643091cca341577559d5d68264a8f86355db3f3b3c5",
+    "registerName": "0x40631927100c3ba0ad7f68c2ddc2c3c838640b757db29edef846363f87756877",
+    "setParent": "0x8ef3c29e3690940b8a92a03ea7df3d9abab2ba8f46208f997c1f78c24c046160",
+    "register:agent": "0x99f172cab9c95faf92b0ab4ee6084172d3d6697d81f824871f5c9bd035360c80",
+    "register:hbarx": "0xd1cf7abd00cde111adde2f7cdf39c2144587d366a62b5e44591e5e83acd8757a",
+    "register:hbar": "0xe644d9bb1fe58648e77b6cad2e07c04e353e8acd3e3a9f9ba4ec4374655d90bb",
+    "register:sauce": "0x937fe1622b8ea4128ed4afa723a4264d9b848e0708862005b6a26e0d5549070a"
+  },
+  "universalResolverChecks": {
+    "ko-rema.eth": {
+      "findResolver": "0xFA186074fB0A05e89E812e87a9284aDb1ACA99E9"
+    },
+    "agent.ko-rema.eth": {
+      "findResolver": "0xFA186074fB0A05e89E812e87a9284aDb1ACA99E9",
+      "strategyModel": "glm:glm-4.5-flash",
+      "hederaAccount": "0.0.11728381"
+    },
+    "hbarx.ko-rema.eth": {
+      "findResolver": "0xFA186074fB0A05e89E812e87a9284aDb1ACA99E9",
+      "loanbook": "0xb63C3a8103E3a28bc74E030868b440Ffc3328Df7"
+    },
+    "hbar.ko-rema.eth": {
+      "findResolver": "0xFA186074fB0A05e89E812e87a9284aDb1ACA99E9",
+      "maxLTV": "70.0%"
+    },
+    "sauce.ko-rema.eth": {
+      "findResolver": "0xFA186074fB0A05e89E812e87a9284aDb1ACA99E9",
+      "status": "paused"
+    }
+  },
+  "registeredAt": "2026-12-05T21:37:44.962Z"
 }

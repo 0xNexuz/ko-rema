@@ -30,7 +30,8 @@ export function encodeDnsName(ensName: string): `0x${string}` {
 
 /**
  * Load-bearing ENSv2 + Enhanced Access Control (EAC) Adapter.
- * - Reads directly through ENSv2 UniversalResolverV2 / PermissionedResolver.
+ * - Reads by name through the ENSv2 UniversalResolver; writes go to the resolver the
+ *   UniversalResolver routes each name to (ENS_PERMISSIONED_RESOLVER_ADDRESS is an optional override).
  * - Writes live market risk records (*.ko-rema.eth) and agent identity/track record
  *   (agent.ko-rema.eth) using ONLY a scoped EAC text-setter signer key.
  * - Never fabricates fake records or swallows failed on-chain writes.
@@ -39,7 +40,9 @@ export class EnsV2Adapter {
   private readonly provider: ethers.JsonRpcProvider | null;
   private readonly wallet: ethers.Wallet | null;
   private readonly universalResolverAddress: string;
+  /** Optional override (ENS_PERMISSIONED_RESOLVER_ADDRESS). When empty, discovered per name via UR.findResolver. */
   private readonly permissionedResolverAddress: string;
+  private readonly discoveredResolvers = new Map<string, string>();
   private readonly lastWritten = new Map<string, Record<string, string>>();
 
   constructor(params: {
@@ -77,29 +80,54 @@ export class EnsV2Adapter {
   }
 
   isWritable(): boolean {
-    return (
-      this.wallet !== null &&
-      Boolean(this.permissionedResolverAddress) &&
-      this.permissionedResolverAddress !== ethers.ZeroAddress
+    return this.wallet !== null;
+  }
+
+  private universal(): ethers.Contract {
+    if (!this.provider) {
+      throw new Error("ENSv2 RPC provider not configured (set ENS_RPC_URL in .env).");
+    }
+    return new ethers.Contract(
+      this.universalResolverAddress,
+      ENSV2_UNIVERSAL_RESOLVER_ABI,
+      this.provider
     );
   }
 
-  private requireWriter(): { wallet: ethers.Wallet; resolver: ethers.Contract } {
+  /**
+   * The resolver that ENSv2 itself routes `ensName` to. ENS_PERMISSIONED_RESOLVER_ADDRESS
+   * stays an optional override; otherwise the UniversalResolver walks the registry tree.
+   */
+  async findResolver(ensName: string): Promise<string> {
+    if (
+      this.permissionedResolverAddress &&
+      this.permissionedResolverAddress !== ethers.ZeroAddress
+    ) {
+      return this.permissionedResolverAddress;
+    }
+    const cached = this.discoveredResolvers.get(ensName);
+    if (cached) return cached;
+    const [resolver] = await this.universal().findResolver(encodeDnsName(ensName));
+    if (!resolver || resolver === ethers.ZeroAddress) {
+      throw new Error(
+        `${ensName} has no resolver in the ENSv2 registry. Run register:ensv2 first.`
+      );
+    }
+    this.discoveredResolvers.set(ensName, resolver);
+    return resolver;
+  }
+
+  private async requireWriter(
+    ensName: string
+  ): Promise<{ wallet: ethers.Wallet; resolver: ethers.Contract }> {
     if (!this.wallet) {
       throw new Error(
         "ENSv2 writer is not configured. Set ENS_AGENT_PRIVATE_KEY (scoped EAC key) in .env."
       );
     }
-    if (
-      !this.permissionedResolverAddress ||
-      this.permissionedResolverAddress === ethers.ZeroAddress
-    ) {
-      throw new Error(
-        "ENSv2 PermissionedResolver address is missing. Run setup:ensv2 and set ENS_PERMISSIONED_RESOLVER_ADDRESS in .env."
-      );
-    }
+    const resolverAddress = await this.findResolver(ensName);
     const resolver = new ethers.Contract(
-      this.permissionedResolverAddress,
+      resolverAddress,
       ENSV2_PERMISSIONED_RESOLVER_ABI,
       this.wallet
     );
@@ -114,7 +142,7 @@ export class EnsV2Adapter {
     const changed = entries.filter(([k, v]) => prev[k] !== v);
     if (changed.length === 0) return null;
 
-    const { resolver } = this.requireWriter();
+    const { resolver } = await this.requireWriter(ensName);
     const dnsName = encodeDnsName(ensName);
 
     let txHash: string;
@@ -171,59 +199,22 @@ export class EnsV2Adapter {
     };
   }
 
+  /** Reads text records by name through the ENSv2 UniversalResolver (no resolver address needed). */
   private async resolveTextKeys(ensName: string, keys: readonly string[]): Promise<string[]> {
-    if (!this.provider) {
-      throw new Error("ENSv2 RPC provider not configured (set ENS_RPC_URL in .env).");
-    }
-
+    const universal = this.universal();
     const node = ethers.namehash(ensName);
     const dnsName = encodeDnsName(ensName);
     const textIface = new ethers.Interface(ENSIP10_TEXT_ABI);
 
-    // 1. Single-RPC-call multicall(resolve(...)) on deployed ENSv2 PermissionedResolver
-    if (
-      this.permissionedResolverAddress &&
-      this.permissionedResolverAddress !== ethers.ZeroAddress
-    ) {
-      const resolver = new ethers.Contract(
-        this.permissionedResolverAddress,
-        ENSV2_PERMISSIONED_RESOLVER_ABI,
-        this.provider
-      );
-      const calls = keys.map((key) =>
-        resolver.interface.encodeFunctionData("resolve", [
-          dnsName,
-          textIface.encodeFunctionData("text", [node, key]),
-        ])
-      );
-      const rawResults: string[] = await resolver.multicall.staticCall(calls);
-      return rawResults.map((raw) => {
-        if (!raw || raw === "0x") return "";
-        const [innerBytes] = resolver.interface.decodeFunctionResult("resolve", raw);
-        if (!innerBytes || innerBytes === "0x") return "";
-        const [decoded] = textIface.decodeFunctionResult("text", innerBytes);
-        return String(decoded);
-      });
-    }
-
-    // 2. Fallback via ENSv2 UniversalResolverV2
-    const universal = new ethers.Contract(
-      this.universalResolverAddress,
-      ENSV2_UNIVERSAL_RESOLVER_ABI,
-      this.provider
-    );
-    const out: string[] = [];
-    for (const key of keys) {
-      const calldata = textIface.encodeFunctionData("text", [node, key]);
-      const [rawResult] = await universal.resolve(dnsName, calldata);
-      if (!rawResult || rawResult === "0x") {
-        out.push("");
-      } else {
+    return Promise.all(
+      keys.map(async (key) => {
+        const calldata = textIface.encodeFunctionData("text", [node, key]);
+        const [rawResult] = await universal.resolve(dnsName, calldata);
+        if (!rawResult || rawResult === "0x") return "";
         const [decoded] = textIface.decodeFunctionResult("text", rawResult);
-        out.push(String(decoded));
-      }
-    }
-    return out;
+        return String(decoded);
+      })
+    );
   }
 
   async readMarketRecords(ensName: string): Promise<MarketEnsRecords> {

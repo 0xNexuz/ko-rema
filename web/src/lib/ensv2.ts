@@ -4,7 +4,6 @@ import {
   ENS_AGENT_RECORD_KEYS,
   ENS_MARKET_RECORD_KEYS,
   ENSIP10_TEXT_ABI,
-  ENSV2_PERMISSIONED_RESOLVER_ABI,
   ENSV2_SEPOLIA_CONTRACTS,
   ENSV2_UNIVERSAL_RESOLVER_ABI,
   MarketEnsRecords,
@@ -15,8 +14,6 @@ const ENS_RPC_URL =
   process.env.NEXT_PUBLIC_ENS_RPC_URL || "https://rpc.sepolia.org";
 const ENS_UNIVERSAL_RESOLVER =
   process.env.NEXT_PUBLIC_ENS_UNIVERSAL_RESOLVER || ENSV2_SEPOLIA_CONTRACTS.universalResolver;
-const ENS_RESOLVER_ADDRESS =
-  process.env.NEXT_PUBLIC_ENS_RESOLVER_ADDRESS || "";
 export const ENS_ROOT_DOMAIN =
   process.env.NEXT_PUBLIC_ENS_ROOT_DOMAIN || "ko-rema.eth";
 
@@ -47,6 +44,11 @@ function getEnsProvider(): ethers.JsonRpcProvider {
   });
 }
 
+/**
+ * Resolves text records strictly by name through the ENSv2 UniversalResolver.
+ * The UniversalResolver walks root -> eth -> ko-rema.eth -> subregistry to find each
+ * name's resolver, so no resolver address is configured or baked into the bundle.
+ */
 async function resolveTextKeysDirectly(
   ensName: string,
   keys: readonly string[]
@@ -55,46 +57,21 @@ async function resolveTextKeysDirectly(
   const node = ethers.namehash(ensName);
   const dnsName = dnsEncodeHex(ensName);
   const textIface = new ethers.Interface(ENSIP10_TEXT_ABI);
-
-  if (ENS_RESOLVER_ADDRESS && ENS_RESOLVER_ADDRESS !== ethers.ZeroAddress) {
-    const resolver = new ethers.Contract(
-      ENS_RESOLVER_ADDRESS,
-      ENSV2_PERMISSIONED_RESOLVER_ABI,
-      provider
-    );
-    const calls = keys.map((key) =>
-      resolver.interface.encodeFunctionData("resolve", [
-        dnsName,
-        textIface.encodeFunctionData("text", [node, key]),
-      ])
-    );
-    const rawResults: string[] = await resolver.multicall.staticCall(calls);
-    return rawResults.map((raw) => {
-      if (!raw || raw === "0x") return "";
-      const [innerBytes] = resolver.interface.decodeFunctionResult("resolve", raw);
-      if (!innerBytes || innerBytes === "0x") return "";
-      const [decoded] = textIface.decodeFunctionResult("text", innerBytes);
-      return String(decoded);
-    });
-  }
-
   const universal = new ethers.Contract(
     ENS_UNIVERSAL_RESOLVER,
     ENSV2_UNIVERSAL_RESOLVER_ABI,
     provider
   );
-  const out: string[] = [];
-  for (const key of keys) {
-    const calldata = textIface.encodeFunctionData("text", [node, key]);
-    const [rawResult] = await universal.resolve(dnsName, calldata);
-    if (!rawResult || rawResult === "0x") {
-      out.push("");
-    } else {
+
+  return Promise.all(
+    keys.map(async (key) => {
+      const calldata = textIface.encodeFunctionData("text", [node, key]);
+      const [rawResult] = await universal.resolve(dnsName, calldata);
+      if (!rawResult || rawResult === "0x") return "";
       const [decoded] = textIface.decodeFunctionResult("text", rawResult);
-      out.push(String(decoded));
-    }
-  }
-  return out;
+      return String(decoded);
+    })
+  );
 }
 
 /**
