@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Wallet, LogOut } from "lucide-react";
@@ -15,6 +16,12 @@ const NAV_ITEMS = [
 export function Navbar() {
   const pathname = usePathname();
   const { address, providerLabel, connecting, connectHashPack, disconnect } = useWallet();
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && !window.location.hash) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+  }, [pathname]);
 
   const shortAddr = address ? `${address.slice(0, 6)}...${address.slice(-4)}` : null;
 

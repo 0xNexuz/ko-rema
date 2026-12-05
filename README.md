@@ -2,6 +2,9 @@
 
 > *An oracle can lie, a market can't — Ko-Rema lends against the exit, not the price.*
 
+**Live App:** https://korema.vercel.app/  
+**Repository:** https://github.com/0xNexuz/ko-rema
+
 **Ko-Rema** is an autonomous exit-priced lending agent on Hedera built for ETHGlobal Agentic Markets (**Hedera Smartest DeFi Agent** + **ENSv2**). It lends USDC against HBARX, HBAR, and SAUCE collateral valued strictly at live executable SaucerSwap liquidity (`min(oracle price, SaucerSwap V2 QuoterV2 + V3 Orderbook exit quote)`), gives an AI strategy brain decision authority strictly inside deterministic safety guardrails, anchors every action to Hedera Consensus Service (HCS), and uses ENSv2 + Enhanced Access Control (EAC) as the load-bearing identity, discovery, and circuit-breaker layer.
 
 ---

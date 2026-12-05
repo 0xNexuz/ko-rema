@@ -6,8 +6,11 @@ import { fetchLogs, LogEntry } from "@/lib/api";
 import { Notice, PageHeader } from "@/components/ui";
 import { PixelAgent, PixelWindow } from "@/components/art/PixelAgent";
 
+type LogFilter = "core" | "all" | "ens";
+
 export default function LogsPage() {
   const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [filter, setFilter] = useState<LogFilter>("core");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -27,6 +30,11 @@ export default function LogsPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const coreLogs = logs.filter((e) => e.record.eventType !== "ENS_RECORD_UPDATED");
+  const ensLogs = logs.filter((e) => e.record.eventType === "ENS_RECORD_UPDATED");
+  const visibleLogs =
+    filter === "core" ? (coreLogs.length > 0 ? coreLogs : logs) : filter === "ens" ? ensLogs : logs;
 
   return (
     <div className="space-y-8">
@@ -52,16 +60,38 @@ export default function LogsPage() {
         </Notice>
       )}
 
-      {logs.length === 0 ? (
+      {logs.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              { id: "core", label: `Decisions & defense (${coreLogs.length})` },
+              { id: "ens", label: `ENSv2 syncs (${ensLogs.length})` },
+              { id: "all", label: `All HCS events (${logs.length})` },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setFilter(tab.id)}
+              className={`label border-[1.5px] border-ink px-3 py-2 transition-colors ${
+                filter === tab.id ? "bg-ink text-paper" : "bg-paper text-ink hover:bg-paperDeep"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {visibleLogs.length === 0 ? (
         <div className="blueprint box fade-up flex flex-col items-center gap-5 px-5 py-12 text-center sm:flex-row sm:justify-center sm:text-left">
           <PixelAgent lens mood="idle" className="h-20 w-auto shrink-0" />
           <PixelWindow title="HCS topics" className="max-w-md">
-            {loading ? "Querying Hedera Mirror Node..." : "No HCS messages on these topics yet."}
+            {loading ? "Querying Hedera Mirror Node..." : "No HCS messages in this view yet."}
           </PixelWindow>
         </div>
       ) : (
         <ol className="box bg-paper">
-          {logs.map((entry, idx) => {
+          {visibleLogs.map((entry, idx) => {
             const tone =
               entry.record.eventType === "CIRCUIT_BREAKER_TRIPPED"
                 ? "chip-stop"

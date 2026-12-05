@@ -329,7 +329,12 @@ export default function BorrowPage() {
                     key={k}
                     role="radio"
                     aria-checked={selected}
-                    onClick={() => setMarketKey(k)}
+                    onClick={() => {
+                      if (k !== marketKey) {
+                        setMarketKey(k);
+                        setDecision(null);
+                      }
+                    }}
                     className={`-ml-[1.5px] border-[1.5px] border-ink p-3 text-left transition-colors duration-200 first:ml-0 ${
                       selected ? "bg-ink text-paper" : "bg-paper hover:bg-paperDeep"
                     }`}
@@ -471,14 +476,14 @@ export default function BorrowPage() {
                     value={decision.oracleValueUsdc}
                     max={Math.max(decision.oracleValueUsdc, decision.exitQuote.bestExitUsdc)}
                     used={decision.oracleValueUsdc <= decision.exitQuote.bestExitUsdc}
-                    note={`$${decision.oraclePriceUsd.toFixed(4)} / ${decision.collateralSymbol}`}
+                    note={`${formatUnitPrice(decision.oraclePriceUsd)} / ${decision.collateralSymbol}`}
                   />
                   <ValueBar
                     label="Live SaucerSwap exit quote"
                     value={decision.exitQuote.bestExitUsdc}
                     max={Math.max(decision.oracleValueUsdc, decision.exitQuote.bestExitUsdc)}
                     used={decision.exitQuote.bestExitUsdc < decision.oracleValueUsdc}
-                    note={`$${decision.exitQuote.effectiveExitPriceUsd.toFixed(4)} / ${decision.collateralSymbol}, ${decision.exitQuote.routeDescription}`}
+                    note={`${formatUnitPrice(decision.exitQuote.effectiveExitPriceUsd)} / ${decision.collateralSymbol}, ${decision.exitQuote.routeDescription}`}
                   />
                 </div>
 
@@ -521,6 +526,16 @@ export default function BorrowPage() {
   );
 }
 
+function formatUsdValue(v: number): string {
+  if (!Number.isFinite(v) || v >= 1e9) return "> $1B (spiked)";
+  return `$${v.toFixed(2)}`;
+}
+
+function formatUnitPrice(p: number): string {
+  if (!Number.isFinite(p) || p >= 1e9) return "> $1B (manipulated spike)";
+  return `$${p.toFixed(4)}`;
+}
+
 /** A value drawn as a dimensioned bar. The lower of the two is the one used. */
 function ValueBar({
   label,
@@ -555,7 +570,7 @@ function ValueBar({
               used ? "text-white" : "text-white/60 line-through decoration-[#e5332f] decoration-2"
             }`}
           >
-            ${value.toFixed(2)}
+            {formatUsdValue(value)}
           </span>
         </span>
       </div>
