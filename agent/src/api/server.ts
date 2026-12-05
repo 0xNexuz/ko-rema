@@ -59,6 +59,45 @@ export function createApiServer(deps: {
     });
   });
 
+  // Which upstream data sources this server can reach right now (no secrets, short timeouts).
+  app.get("/health/sources", async (_req, res) => {
+    const probe = async (name: string, fn: () => Promise<unknown>) => {
+      const t = Date.now();
+      try {
+        await fn();
+        return { name, ok: true, ms: Date.now() - t };
+      } catch (err) {
+        return { name, ok: false, ms: Date.now() - t, reason: err instanceof Error ? err.message.slice(0, 120) : "failed" };
+      }
+    };
+    const get = async (url: string) => {
+      const r = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.text();
+    };
+    const rpc = async (url: string) => {
+      const r = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        signal: AbortSignal.timeout(10_000),
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] }),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const j = (await r.json()) as { result?: string };
+      if (!j.result) throw new Error("no result");
+    };
+    const results = await Promise.all([
+      probe("coingecko", () => get("https://api.coingecko.com/api/v3/simple/price?ids=hbarx&vs_currencies=usd")),
+      probe("coinbase", () => get("https://api.coinbase.com/v2/prices/HBAR-USD/spot")),
+      probe("saucerswap_pools_api", () => get("https://api.saucerswap.finance/v2/pools")),
+      probe("saucerswap_orderbook_api", () => get("https://orderbook-api.saucerswap.finance")),
+      probe("rpc_thirdweb", () => rpc("https://295.rpc.thirdweb.com")),
+      probe("rpc_linkpool", () => rpc("https://hedera.linkpool.pro")),
+      probe("rpc_hashio_testnet", () => rpc(deps.config.hederaRpcUrl)),
+    ]);
+    res.json({ sources: results, timestamp: new Date().toISOString() });
+  });
+
   app.get("/api/markets", async (_req, res) => {
     try {
       const keys: MarketKey[] = ["hbarx", "hbar", "sauce"];
