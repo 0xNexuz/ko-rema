@@ -59,12 +59,13 @@ export default function BorrowPage() {
 
   // Load-bearing ENSv2 direct resolution (gates borrowing directly from on-chain ENSv2 state)
   const loadDirectEns = useCallback(async () => {
-    setEnsResolveError(null);
     try {
       const rec = await resolveMarketFromEnsV2(selectedEnsName);
       setEnsDirectRecord(rec);
-    } catch (err) {
-      setEnsDirectRecord(null);
+      setEnsResolveError(null);
+    } catch {
+      // Keep the last good record on a failed refresh; only show an error if we never had one.
+      setEnsDirectRecord((prev) => (prev?.ensName === selectedEnsName ? prev : null));
       setEnsResolveError(`Couldn't read ${selectedEnsName} from ENS just now.`);
     }
   }, [selectedEnsName]);
@@ -110,6 +111,17 @@ export default function BorrowPage() {
   useEffect(() => {
     loadMarkets();
   }, [loadMarkets]);
+
+  // Keep the market status live: the ENS record and the agent's market view are re-read every
+  // 10 seconds, so a pause (or a reopen) shows up without reloading the page.
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      loadDirectEns();
+      loadMarkets();
+    }, 10_000);
+    return () => clearInterval(t);
+  }, [loadDirectEns, loadMarkets]);
 
   useEffect(() => {
     const t = setTimeout(refreshQuote, 350);
@@ -218,10 +230,6 @@ export default function BorrowPage() {
         detail:
           "The testnet oracle now says SAUCE is worth a fortune. Watch the agent refuse the loan and pause SAUCE within a few seconds, then check the audit log.",
       });
-      setTimeout(() => {
-        loadMarkets();
-        loadDirectEns();
-      }, 20_000);
     } catch (err) {
       setTxBanner({ tone: "rose", title: "Replay not started", detail: err instanceof Error ? err.message : "Please try again in a minute." });
     } finally {
@@ -432,7 +440,7 @@ export default function BorrowPage() {
                 <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5">
                   <span>haircut: {ensDirectRecord.haircut || "—"}</span>
                   <span>maxLTV: {ensDirectRecord.maxLTV || "—"}</span>
-                  <span>capacity: {ensDirectRecord.capacity || "—"}</span>
+                  <span>market capacity: {ensDirectRecord.capacity || "—"}</span>
                   <span className="truncate">hcs: {ensDirectRecord.hcsTopic || "—"}</span>
                 </div>
               ) : (
@@ -575,7 +583,7 @@ export default function BorrowPage() {
                     value={`${(decision.effectiveLtvBps / 100).toFixed(1)}%`}
                   />
                   <Metric
-                    label="Exit capacity"
+                    label="Capacity for this size"
                     value={`$${decision.liquidationCapacityUsdc.toFixed(0)}`}
                   />
                   <Metric

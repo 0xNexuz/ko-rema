@@ -143,7 +143,7 @@ export default function MarketsPage() {
                     <div className="mt-2 break-all font-mono text-[11px] text-ink/70">
                       {m.ensName}
                     </div>
-                    <div className="mt-0.5 font-mono text-[11px] text-ink/70">HTS {m.tokenId}</div>
+                    <div className="mt-0.5 font-mono text-[11px] text-ink/70">Priced as mainnet {m.tokenId} · testnet token {m.tokenAddress.slice(0, 8)}…</div>
                   </div>
                   <span
                     className={`chip ${

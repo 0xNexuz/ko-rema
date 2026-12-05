@@ -25,7 +25,7 @@ Ko-Rema asks a different question: *"if I had to sell this collateral right now,
 ## How a loan works
 
 1. **You ask.** Pick a collateral token (HBARX, HBAR or SAUCE), an amount, and how much USDC you want.
-2. **The agent gets two numbers from two different places.** An oracle price that does not come from SaucerSwap (Coinbase and CoinGecko), and a real sell quote for your exact amount from SaucerSwap's `QuoterV2` contract on Hedera mainnet.
+2. **The agent gets two numbers from two different places.** An oracle price that does not read SaucerSwap at all: exchange spot prices (Coinbase and KuCoin for HBAR, Gate and MEXC for SAUCE) and, for HBARX, the HBAR price times Stader's published HBARX exchange rate, and a real sell quote for your exact amount from SaucerSwap's `QuoterV2` contract on Hedera mainnet.
 3. **It uses the lower one.** `collateral value = min(oracle value, exit quote)`. If the two disagree badly in either direction, that is treated as an attack: the loan is refused and the market is paused.
 4. **It writes the decision down first.** The verdict and the reasoning go to a public, tamper-proof log on Hedera before any money moves.
 5. **It acts.** The agent approves, downsizes or rejects the loan on-chain, then keeps watching the position. When the exit value gets close to the debt, the AI decides whether to wait, sell part of the collateral early, or liquidate it in a number of chunks it picks, and the agent carries that out.
@@ -40,7 +40,7 @@ Ko-Rema asks a different question: *"if I had to sell this collateral right now,
 
 There are two layers. The AI chooses the strategy; fixed rules decide what it is allowed to do.
 
-**1. Fixed safety rules** ([`agent/src/math/valuation.ts`](agent/src/math/valuation.ts)). Plain math, no AI. The agent cannot override these.
+**1. Fixed safety rules** ([`agent/src/math/valuation.ts`](agent/src/math/valuation.ts)). Plain math, no AI. The AI's proposals are clamped to these before any transaction is sent. They run inside the agent; on chain, `LoanBook` itself enforces the per-loan cap, that the loan never exceeds what was asked, and available liquidity.
 
 | Rule | Default |
 |---|---|
@@ -48,6 +48,9 @@ There are two layers. The AI chooses the strategy; fixed rules decide what it is
 | Refuse and pause the market if the oracle and the real sell price differ (either way) by more than | 15% |
 | Reopen the market once the two prices agree again (within half that gap) and no replay is running | automatic |
 | Maximum loan-to-value, reduced as the exit gets worse | 70%, down to 35% |
+| Maximum loan-to-value is also capped so every loan opens with exit health of at least 1.25 (above the 1.15 point where the AI starts defending) | per market: HBARX 65.6%, HBAR 68%, SAUCE 62.4% |
+| Liquidation capacity is shared: debt already open in a market counts against it | always |
+| Never use an oracle price older than its limit | 2 min for exchange prices, 48 h for Stader's daily rate |
 | Never lend more than could be sold within this much slippage | 3% |
 | Hard cap per loan | $500 testnet, $25 mainnet |
 
@@ -68,8 +71,8 @@ Everything below ran on Hedera testnet and can be checked on HashScan.
 |---|---|---|
 | A fresh wallet used the in-app faucet, then asked for $60 against 2,000 HBAR | Real sell quote $97.71 vs oracle $98.36. **Approved** by the agent 10 seconds later | [faucet mint](https://hashscan.io/testnet/transaction/0xd02d89633173887010a065a8064b1c273d161bfdef27adfe1fa287cb59429e27) · [request](https://hashscan.io/testnet/transaction/0x2162c0f0daf75b359cff6318ed247de7803edb75fd4af0090f0a391e634ac9d0) · [approval](https://hashscan.io/testnet/transaction/0xbeccacbd86ca1531cda33d763c822ffb36e9d8378af1c73ff9b2d1989d7532de) · [logged reason](https://hashscan.io/testnet/topic/0.0.11742472) |
 | Bonzo attack replay from the app button: oracle pushed to an absurd SAUCE price, $500 asked against 250 SAUCE | Loan **rejected** 13 seconds later, SAUCE market **paused**, `sauce.ko-rema.eth` set to `paused` | [oracle spike](https://hashscan.io/testnet/transaction/0x37bc2a2e2890bbd3f033a93aeba3b26afec79a78bf32c49ae62f1c9650a11a89) · [attack request](https://hashscan.io/testnet/transaction/0xc3a26929a86a1ecfcfe852bf7a783f0c4abef51998d5c02c4d1a68dc4b694ccd) · [reject](https://hashscan.io/testnet/transaction/0x6f2fce5d1266d6dc6c8154b03b387f4705eca74c6b5032d9f3d38d60bf626b44) · [pause](https://hashscan.io/testnet/transaction/0x16dc15a7534346cfe03664c6aa0ef73d982e2626e0f31007a12588f4155d1b5f) · [logged reason](https://hashscan.io/testnet/topic/0.0.11742474) |
-| After a replay, the oracle and the real sell price agreed again | Market **reopened by the agent** on its own and logged why | [unpause](https://hashscan.io/testnet/transaction/0x327722c4e8597dfcb6299c95ae7d93b18f66dc4b461347bb271049d72a35425a) |
-| A SAUCE loan opened at the full limit, so its exit health (1.138) sat inside the 1.15 warning band | The AI chose a **partial unwind of 30%**: "Selling 30% collateral would repay $115.37 debt, improving health to 1.253." The agent re-quoted that exact chunk on SaucerSwap ($115.47) and sold it on chain | [loan approved](https://hashscan.io/testnet/transaction/0xe524b90cf7d99ff617c8bea73e6ff8cb7b71bf6eb089c22dc063f06831c52ff7) · [AI decision on HCS](https://hashscan.io/testnet/topic/0.0.11742474) · [unwind sale](https://hashscan.io/testnet/transaction/0x1b2d7c09e4a389c9d688b7c3a93443750569ac651f43ca2ad531d68c377a33ee) |
+| After a replay, the oracle and the real sell price agreed again | Market **reopened by the agent** on its own and logged why | [unpause](https://hashscan.io/testnet/transaction/0x5cbe4db6d88803925571a759776482460b3db049870d2347801db79fdbc2671b) |
+| A SAUCE loan whose exit health was 1.138, inside the 1.15 warning band (it was opened at the full limit before the 1.25 opening health rule existed) | The AI chose a **partial unwind of 30%**: "Selling 30% collateral would repay $115.37 debt, improving health to 1.253." The agent re-quoted that exact chunk on SaucerSwap ($115.47) and sold it on chain | [loan approved](https://hashscan.io/testnet/transaction/0xe524b90cf7d99ff617c8bea73e6ff8cb7b71bf6eb089c22dc063f06831c52ff7) · [AI decision on HCS](https://hashscan.io/testnet/topic/0.0.11742474) · [unwind sale](https://hashscan.io/testnet/transaction/0x1b2d7c09e4a389c9d688b7c3a93443750569ac651f43ca2ad531d68c377a33ee) |
 
 **What is real and what is not.**
 
@@ -77,7 +80,7 @@ Everything below ran on Hedera testnet and can be checked on HashScan.
 - Collateral and USDC on testnet are test tokens we deployed, because SaucerSwap's pools live on mainnet.
 - Sell quotes are real: every quote is a `QuoterV2.quoteExactInput` call against SaucerSwap's mainnet pools ([`saucerswapV2.ts`](agent/src/adapters/saucerswapV2.ts)).
 - On testnet, liquidations sell through a stand-in router. Before each chunk the agent sets that router to fill at the real mainnet quote for that exact chunk, so testnet fills match what SaucerSwap would pay.
-- The fake oracle (`MockOracle`) plays the role of the feed Bonzo trusted. The agent only reads it for 5 minutes after the replay writes to it. The rest of the time the oracle is Coinbase and CoinGecko.
+- The fake oracle (`MockOracle`) plays the role of the feed Bonzo trusted. The agent only reads it for 5 minutes after the replay writes to it. The rest of the time the oracle is the exchange prices above. If every exchange source is down, the agent falls back to the DefiLlama aggregate, which can include SaucerSwap volume, and says so in the price's source label.
 
 ---
 
@@ -106,13 +109,13 @@ ENS gives the agent a public name and track record, and acts as the app's off sw
 
 | What the track asks for | Where Ko-Rema does it |
 |---|---|
-| ENS clearly improves the agent's identity or discoverability | **`agent.ko-rema.eth`** is the agent's public profile. Its text records hold its Hedera account, its log topic, loans underwritten, attacks blocked, bad debt and the AI model in use. The app finds the `LoanBook` contract address through each market's `loanbook` record; there is no address baked into the frontend. |
+| ENS clearly improves the agent's identity or discoverability | **`agent.ko-rema.eth`** is the agent's identity. It resolves to the address that signs every `LoanBook` action (ETH coin type and Hedera testnet, ENSIP-11), carries ENSIP-26 records (`agent-context` says what the agent does and how to ask it for a quote; `agent-endpoint[web]` and `agent-endpoint[api]`), and its text records keep a live track record: loans underwritten, attacks blocked, bad debt and the AI model in use. **The app finds the agent's API by reading `agent-endpoint[api]`**, so anyone with the name can reach the agent. The app finds the `LoanBook` contract address through each market's `loanbook` record; there is no address baked into the frontend. |
 | Names registered on Sepolia or Mainnet, and they resolve | `ko-rema.eth` is registered through the ENSv2 `ETHRegistrar` on Sepolia ([register tx](https://sepolia.etherscan.io/tx/0x40631927100c3ba0ad7f68c2ddc2c3c838640b757db29edef846363f87756877)). It and `agent`, `hbarx`, `hbar`, `sauce` all resolve through the ENSv2 UniversalResolver (`0xeEeE…EeEe`). |
 | Agents managed as a subtree of your namespace | `ko-rema.eth` has its own ENSv2 `UserRegistry` ([`0xec9E…a972`](https://sepolia.etherscan.io/address/0xec9E887938A8B5B085c00C0d2435754Fa1c5a972)) holding one subname for the agent and one per market. Each market name holds that market's live risk settings: haircut, maximum loan-to-value, capacity and status. |
 | Enhanced Access Control to delegate specific records | The agent's key holds only `ROLE_SET_TEXT`. It can update those text records and nothing else; it cannot move the names or change addresses, and the admin can revoke it in one transaction. |
 | A working live demo with no hard-coded values | [korema.vercel.app](https://korema.vercel.app) resolves these names in the browser through the UniversalResolver, by name only: no resolver or contract address is configured in the app ([`web/src/lib/ensv2.ts`](web/src/lib/ensv2.ts)). The agent also finds its resolver by name before writing. |
 
-**The circuit breaker.** When the agent sets a market's `status` record to `paused`, the app disables borrowing for that market by reading ENS directly, even if our own server is down.
+**The circuit breaker.** When the agent sets a market's `status` record to `paused`, the app disables borrowing for that market by reading ENS directly (re-read every 10 seconds), even if our own server is down. The contract's own pause flag is what finally blocks a loan on chain; ENS makes that state public and readable by name.
 
 ![Markets page showing ENSv2 records](docs/images/markets.jpg)
 
@@ -159,6 +162,7 @@ npm --workspace=agent run setup:hcs            # create the HCS log topics
 npm --workspace=contracts run deploy:testnet   # deploy LoanBook
 npm --workspace=agent run setup:ensv2          # deploy the resolver, grant the scoped ENS role, publish records
 npm --workspace=agent run register:ensv2       # register ko-rema.eth and its subnames on ENSv2
+npm --workspace=agent run set:agent-identity   # addr + ENSIP-26 records on agent.ko-rema.eth
 npm run dev:agent                              # agent API on :4000
 npm run dev:web                                # app on :3000
 ```
