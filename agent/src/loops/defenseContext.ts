@@ -77,7 +77,9 @@ export function assessDefense(
         ? `Even at the exchange price the loan is unsafe (health ${cexHealth.toFixed(3)}).`
         : heldMinutes >= policy.maxHoldMinutes
           ? `Already held ${Math.round(heldMinutes)} minutes, the limit is ${policy.maxHoldMinutes}.`
-          : `Pool is ${(poolDiscountBps / 100).toFixed(1)}% below the exchanges while the exchange health is ${cexHealth.toFixed(3)}: the dump looks manufactured.`;
+          : state.def.symbol === "HBARX"
+            ? `HBARX trades ${(poolDiscountBps / 100).toFixed(1)}% below what Stader redeems it for, while health at the redemption value is ${cexHealth.toFixed(3)}: a temporary depeg, not a real loss.`
+            : `Pool is ${(poolDiscountBps / 100).toFixed(1)}% below the exchanges while the exchange health is ${cexHealth.toFixed(3)}: the dump looks manufactured.`;
 
   const cap = computeLiquidationCapacityUsdc(state.quoteV2AtSize, state.v3Bids, policy.maxSlippageBps, loan.collateralAmount);
   const maxChunkTokens = Math.max(cap.maxCollateralTokens, 1e-6);
@@ -89,6 +91,11 @@ export function assessDefense(
     `Value at the exchange price (${state.oracleSource}): $${oracleValue.toFixed(2)}. Exchange health ${cexHealth.toFixed(3)}.`,
     `The pool is ${(poolDiscountBps / 100).toFixed(1)}% below the exchange price.`,
     `Largest single sale inside the ${(policy.maxSlippageBps / 100).toFixed(1)}% slippage cap: ${cap.maxCollateralTokens} ${state.def.symbol}.`,
+    ...(state.def.symbol === "HBARX"
+      ? [
+          "HBARX has a second exit: Stader redeems it for HBAR at its published rate after about 24 hours, so the exchange-side value above is its redemption value. A pool discount to that value is a temporary depeg, not a loss, as long as HBAR itself holds.",
+        ]
+      : []),
     holdAllowed
       ? `Holding is allowed: ${holdReason} You may hold for up to ${Math.max(0, Math.round(policy.maxHoldMinutes - heldMinutes))} more minutes.`
       : `Holding is not allowed: ${holdReason}`,

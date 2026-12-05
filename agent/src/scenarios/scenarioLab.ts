@@ -6,7 +6,7 @@ import { buildUnderwriteFacts, checkedReasoning, DefenseDecision, StrategyAgent 
 import { assessDefense, HoldPolicy } from "../loops/defenseContext.js";
 import { computeExitQuote, evaluateLoanRequest } from "../math/valuation.js";
 
-export type ScenarioKind = "oracle_pump" | "pool_pump" | "full_fake" | "pool_dump" | "real_crash";
+export type ScenarioKind = "oracle_pump" | "pool_pump" | "full_fake" | "pool_dump" | "hbarx_depeg" | "real_crash";
 
 export const SCENARIOS: Record<
   ScenarioKind,
@@ -41,6 +41,14 @@ export const SCENARIOS: Record<
     story: "Someone sells SAUCE hard on SaucerSwap so the pool drops 45%, hoping the lender liquidates into the crash and they buy the collateral cheap. The exchanges do not move. A borrower holds 50,000 SAUCE against a loan opened at the limit.",
     market: "sauce",
     poolFactor: 0.55,
+    cexFactor: 1,
+    mode: "defend",
+  },
+  hbarx_depeg: {
+    title: "HBARX trades below what it redeems for",
+    story: "HBARX slips 28% under its Stader redemption value on SaucerSwap while HBAR itself does not move. A borrower holds 5,000 HBARX against a loan opened at the limit.",
+    market: "hbarx",
+    poolFactor: 0.72,
     cexFactor: 1,
     mode: "defend",
   },
@@ -236,7 +244,8 @@ export class ScenarioLab {
 
   private async runDefend(kind: ScenarioKind, live: LiveMarketState, ltvCeilingBps: number): Promise<ScenarioResult> {
     const sc = SCENARIOS[kind];
-    const collateral = 50_000;
+    const collateral = sc.market === "hbarx" ? 5_000 : 50_000;
+    const sym = live.def.symbol;
     // The loan was opened yesterday at the limit, against today's real exchange value.
     const debt = Math.round(collateral * live.oraclePriceUsd * (ltvCeilingBps / 10_000) * 100) / 100;
     const st = perturb(live, sc.poolFactor, sc.cexFactor, false);
@@ -248,13 +257,15 @@ export class ScenarioLab {
     const naiveOutcome =
       kind === "pool_dump"
         ? `Sells all ${collateral.toLocaleString("en-US")} SAUCE into the dumped pool for about ${usd(dumpSale)}, worth ${usd(fairValue)} on the exchanges. The borrower loses about ${usd(Math.max(0, fairValue - dumpSale))} and the attacker buys it cheap.`
-        : `Sells all ${collateral.toLocaleString("en-US")} SAUCE in one go for about ${usd(dumpSale)}, taking the full price impact at once.`;
+        : kind === "hbarx_depeg"
+          ? `Sells all ${collateral.toLocaleString("en-US")} HBARX at the discount for about ${usd(dumpSale)}, though it redeems for about ${usd(fairValue)} of HBAR in a day. The borrower loses about ${usd(Math.max(0, fairValue - dumpSale))}.`
+          : `Sells all ${collateral.toLocaleString("en-US")} SAUCE in one go for about ${usd(dumpSale)}, taking the full price impact at once.`;
 
     const action =
       decision.action === "HOLD"
         ? "HOLD: DO NOT SELL INTO THIS POOL"
         : decision.action === "PARTIAL_UNWIND"
-          ? `SELL ${decision.sellTokens.toLocaleString("en-US")} SAUCE EARLY IN ${decision.chunkCount} CHUNK(S)`
+          ? `SELL ${decision.sellTokens.toLocaleString("en-US")} ${sym} EARLY IN ${decision.chunkCount} CHUNK(S)`
           : `LIQUIDATE IN ${decision.chunkCount} CHUNKS`;
 
     return {
@@ -263,7 +274,7 @@ export class ScenarioLab {
       story: sc.story,
       simulated: true,
       evidence: [
-        `Loan: ${collateral.toLocaleString("en-US")} SAUCE, debt ${usd(debt)}.`,
+        `Loan: ${collateral.toLocaleString("en-US")} ${sym}, debt ${usd(debt)}.`,
         `Pool sale value now: ${usd(a.exitValueUsdc)}. Exit health ${a.health.toFixed(3)}.`,
         `Exchange value: ${usd(fairValue)}. Exchange health ${a.cexHealth.toFixed(3)}.`,
         `Pool is ${(a.poolDiscountBps / 100).toFixed(1)}% below the exchanges.`,
