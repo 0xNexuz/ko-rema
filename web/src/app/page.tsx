@@ -315,6 +315,9 @@ export default function BorrowPage() {
               Get a quote
               <ArrowRight className="h-4 w-4" />
             </a>
+            <a href="/lab" className="btn">
+              Try to fool it
+            </a>
             <a
               href="/logs"
               className="label underline decoration-signal decoration-2 underline-offset-[6px] hover:text-signal"

@@ -8,6 +8,7 @@ import { useWallet } from "./WalletProvider";
 
 const NAV_ITEMS = [
   { href: "/", label: "Borrow" },
+  { href: "/lab", label: "Lab" },
   { href: "/positions", label: "Positions" },
   { href: "/markets", label: "Markets" },
   { href: "/logs", label: "Audit log" },

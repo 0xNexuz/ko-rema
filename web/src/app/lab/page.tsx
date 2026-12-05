@@ -1,0 +1,172 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { fetchMarkets, fetchScenarios, MarketWithEns, runScenario, ScenarioInfo, ScenarioResult } from "@/lib/api";
+import { Notice, PageHeader } from "@/components/ui";
+import { PixelAgent, PixelWindow, type AgentMood } from "@/components/art/PixelAgent";
+
+const HCS_AGENT_TOPIC = "0.0.11742470";
+
+function moodFor(action: string): AgentMood {
+  if (/REFUSE|PAUSE/.test(action)) return "stop";
+  if (/HOLD|LIQUIDATE|SELL|asked/.test(action)) return "warn";
+  return "ok";
+}
+
+function money(n?: number) {
+  if (typeof n !== "number" || !Number.isFinite(n)) return "n/a";
+  return `$${Math.round(n).toLocaleString("en-US")}`;
+}
+
+export default function LabPage() {
+  const [scenarios, setScenarios] = useState<ScenarioInfo[]>([]);
+  const [markets, setMarkets] = useState<MarketWithEns[]>([]);
+  const [results, setResults] = useState<Record<string, ScenarioResult>>({});
+  const [running, setRunning] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetchScenarios()
+      .then((r) => setScenarios(r.scenarios))
+      .catch((e) => setError(e instanceof Error ? e.message : "The agent is waking up. Try again in a few seconds."));
+    fetchMarkets()
+      .then((r) => setMarkets(r.markets))
+      .catch(() => undefined);
+  }, []);
+
+  async function run(kind: string) {
+    setRunning(kind);
+    setError(null);
+    try {
+      const r = await runScenario(kind);
+      setResults((prev) => ({ ...prev, [kind]: r.result }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The scenario couldn't run. Try again in a few seconds.");
+    } finally {
+      setRunning(null);
+    }
+  }
+
+  return (
+    <div className="space-y-10">
+      <PageHeader code="KR—05" meta="Scenario lab" title="Can it be" outline="fooled?">
+        Every lender reads a price as a fact. Ko-Rema treats a price move as a claim and checks it
+        against the exchanges, the SaucerSwap pool and what it would cost to fake. Each scenario below
+        takes today&apos;s live market, changes one thing, and runs the agent&apos;s real decision code
+        and its AI. Nothing here touches the chain; every run is logged to Hedera.
+      </PageHeader>
+
+      {error && (
+        <Notice tone="stop" title="Not available right now">
+          {error}
+        </Notice>
+      )}
+
+      <section className="space-y-4">
+        <h2 className="font-display text-3xl uppercase leading-none">What it costs to fake each price</h2>
+        <p className="max-w-[68ch] text-[15px] leading-relaxed text-ink/85">
+          To steal with inflated collateral, an attacker has to push the exchange order books the oracle
+          reads AND the SaucerSwap pool, far enough that a loan is worth more than the collateral.
+          Ko-Rema measures that cost live and keeps total lending in each market below half of it.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {(markets.length ? markets : [{ key: "hbarx" }, { key: "hbar" }, { key: "sauce" }]).map((m) => {
+            const mk = m as MarketWithEns;
+            return (
+              <div key={mk.key} className="box px-4 py-4">
+                <div className="label text-ink/65">{(mk.symbol || mk.key).toUpperCase()}</div>
+                <div className="mt-2 font-mono text-2xl font-semibold tabular-nums">
+                  {mk.attackCostUsd ? money(mk.attackCostUsd) : "measuring..."}
+                </div>
+                <div className="mt-1 font-mono text-[11px] text-ink/65">
+                  {mk.attackCostUsd
+                    ? mk.attackCostUsd < 50_000
+                      ? `Cheap to fake. Total lending kept under ${money(mk.attackCostUsd / 2)}.`
+                      : "Too deep to fake profitably."
+                    : "live from SaucerSwap and exchange books"}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="space-y-6">
+        <h2 className="font-display text-3xl uppercase leading-none">Five ways to fool a lender</h2>
+        {scenarios.length === 0 && !error && (
+          <p className="font-mono text-sm text-ink/70">Loading scenarios...</p>
+        )}
+        {scenarios.map((s, i) => {
+          const r = results[s.kind];
+          return (
+            <article key={s.kind} className="box relative space-y-4 p-5 sm:p-6">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="label text-ink/65">Scenario {i + 1}</div>
+                  <h3 className="mt-1 font-display text-2xl uppercase leading-tight">{s.title}</h3>
+                  <p className="mt-2 max-w-[70ch] text-[15px] leading-relaxed text-ink/85">{s.story}</p>
+                </div>
+                <button
+                  onClick={() => run(s.kind)}
+                  disabled={running !== null}
+                  className="btn btn-borrow shrink-0 !py-2.5"
+                >
+                  {running === s.kind ? "Agent is thinking..." : r ? "Run again" : "Run it"}
+                </button>
+              </div>
+
+              {r && (
+                <div className="fade-up space-y-4">
+                  <ul className="space-y-1.5 font-mono text-[12px] leading-relaxed text-ink/80">
+                    {r.evidence.map((e) => (
+                      <li key={e}>· {e}</li>
+                    ))}
+                  </ul>
+                  <div className="grid gap-3 lg:grid-cols-2">
+                    <div className="box bg-paper px-4 py-4">
+                      <div className="label text-ink/65">A naive lender</div>
+                      <div className="mt-2 font-display text-xl uppercase leading-tight">{r.naive.action}</div>
+                      <p className="mt-2 text-[14px] leading-relaxed text-ink/80">{r.naive.outcome}</p>
+                    </div>
+                    <div className="box bg-ink px-4 py-4 text-paper">
+                      <div className="label text-paper/70">Ko-Rema</div>
+                      <div className="mt-2 flex items-end gap-3">
+                        <PixelAgent mood={moodFor(r.koRema.action)} className="h-12 w-auto shrink-0" />
+                        <div className="font-display text-xl uppercase leading-tight">{r.koRema.action}</div>
+                      </div>
+                      <p className="mt-3 text-[14px] leading-relaxed text-paper/90">{r.koRema.reasoning}</p>
+                      {r.koRema.guardrailNote && (
+                        <p className="mt-2 font-mono text-[11px] text-paper/70">Rulebook: {r.koRema.guardrailNote}</p>
+                      )}
+                      <p className="mt-2 font-mono text-[11px] text-paper/60">
+                        Decided by {r.koRema.model}
+                        {r.hcsRef && (
+                          <>
+                            {" "}·{" "}
+                            <a
+                              className="underline"
+                              href={`https://hashscan.io/testnet/topic/${HCS_AGENT_TOPIC}`}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              logged on Hedera ({r.hcsRef})
+                            </a>
+                          </>
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </article>
+          );
+        })}
+      </section>
+
+      <PixelWindow title="Simulated, on purpose" mood="idle" className="max-w-[760px]">
+        These runs change prices in memory only, so you can see every case on demand. The real attack
+        replay on the Borrow page does the Bonzo attack on Hedera testnet with real transactions.
+      </PixelWindow>
+    </div>
+  );
+}

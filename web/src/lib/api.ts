@@ -105,3 +105,42 @@ export function startAttackReplay() {
     { method: "POST" }
   );
 }
+
+export interface ScenarioInfo {
+  kind: string;
+  title: string;
+  story: string;
+  market: MarketKey;
+}
+
+export interface ScenarioResult {
+  kind: string;
+  title: string;
+  story: string;
+  simulated: true;
+  evidence: string[];
+  naive: { action: string; outcome: string };
+  koRema: {
+    action: string;
+    amountUsdc?: number;
+    sellTokens?: number;
+    chunks?: number;
+    reasoning: string;
+    model: string;
+    guardrailNote?: string;
+    reasonCode?: string;
+  };
+  hcsRef?: string;
+  ranAt: string;
+}
+
+export function fetchScenarios() {
+  return apiFetch<{ scenarios: ScenarioInfo[] }>("/api/scenarios");
+}
+
+export function runScenario(kind: string) {
+  return apiFetch<{ result: ScenarioResult }>("/api/scenario", {
+    method: "POST",
+    body: JSON.stringify({ kind }),
+  });
+}
