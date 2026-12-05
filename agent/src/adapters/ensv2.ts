@@ -44,6 +44,9 @@ export class EnsV2Adapter {
   private readonly permissionedResolverAddress: string;
   private readonly discoveredResolvers = new Map<string, string>();
   private readonly lastWritten = new Map<string, Record<string, string>>();
+  /** Read-only providers tried in order: the configured RPC, then public Sepolia RPCs. */
+  private readonly readProviders: ethers.JsonRpcProvider[] = [];
+  private readonly readCache = new Map<string, { at: number; values: string[] }>();
 
   constructor(params: {
     rpcUrl: string;
@@ -76,6 +79,17 @@ export class EnsV2Adapter {
     } else {
       this.provider = null;
       this.wallet = null;
+    }
+
+    const readUrls = [params.rpcUrl];
+    if (params.chainId === 11155111) {
+      readUrls.push("https://ethereum-sepolia-rpc.publicnode.com", "https://sepolia.drpc.org");
+    }
+    for (const url of Array.from(new Set(readUrls.filter(Boolean)))) {
+      const net = ethers.Network.from(params.chainId);
+      const req = new ethers.FetchRequest(url);
+      req.timeout = 15_000;
+      this.readProviders.push(new ethers.JsonRpcProvider(req, net, { staticNetwork: net }));
     }
   }
 
@@ -201,20 +215,39 @@ export class EnsV2Adapter {
 
   /** Reads text records by name through the ENSv2 UniversalResolver (no resolver address needed). */
   private async resolveTextKeys(ensName: string, keys: readonly string[]): Promise<string[]> {
-    const universal = this.universal();
+    const cacheKey = `${ensName}|${keys.join(",")}`;
+    const hit = this.readCache.get(cacheKey);
+    if (hit && Date.now() - hit.at < 20_000) return hit.values;
+
     const node = ethers.namehash(ensName);
     const dnsName = encodeDnsName(ensName);
     const textIface = new ethers.Interface(ENSIP10_TEXT_ABI);
+    let lastErr: unknown = new Error("No ENS RPC configured");
 
-    return Promise.all(
-      keys.map(async (key) => {
-        const calldata = textIface.encodeFunctionData("text", [node, key]);
-        const [rawResult] = await universal.resolve(dnsName, calldata);
-        if (!rawResult || rawResult === "0x") return "";
-        const [decoded] = textIface.decodeFunctionResult("text", rawResult);
-        return String(decoded);
-      })
-    );
+    for (const provider of this.readProviders) {
+      try {
+        const universal = new ethers.Contract(
+          this.universalResolverAddress,
+          ENSV2_UNIVERSAL_RESOLVER_ABI,
+          provider
+        );
+        const values = await Promise.all(
+          keys.map(async (key) => {
+            const calldata = textIface.encodeFunctionData("text", [node, key]);
+            const [rawResult] = await universal.resolve(dnsName, calldata);
+            if (!rawResult || rawResult === "0x") return "";
+            const [decoded] = textIface.decodeFunctionResult("text", rawResult);
+            return String(decoded);
+          })
+        );
+        this.readCache.set(cacheKey, { at: Date.now(), values });
+        return values;
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    if (hit) return hit.values;
+    throw lastErr;
   }
 
   async readMarketRecords(ensName: string): Promise<MarketEnsRecords> {
