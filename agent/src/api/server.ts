@@ -12,6 +12,7 @@ import { LoanStore } from "../loops/loanStore.js";
 import { UnderwritingLoop } from "../loops/underwrite.js";
 import { DemoActions, UserFacingError } from "./demoActions.js";
 import { ScenarioKind, ScenarioLab, SCENARIOS } from "../scenarios/scenarioLab.js";
+import { hcs10Status } from "../hcs10/index.js";
 
 /** Logs the real error and sends the user one plain sentence (never a stack trace or raw code). */
 function sendError(res: express.Response, err: unknown, plain: string, status = 503) {
@@ -38,6 +39,7 @@ export function createApiServer(deps: {
   loanStore: LoanStore;
   underwriteLoop: UnderwritingLoop;
   scenarioLab?: ScenarioLab;
+  getPolicy?: () => unknown;
 }) {
   const app = express();
   app.use(cors());
@@ -58,6 +60,7 @@ export function createApiServer(deps: {
         loanBookWritable: deps.loanStore.isWritable(),
         aiStrategyConfigured: deps.strategyAgent.isConfigured(),
       },
+      hcs10: hcs10Status(),
       timestamp: new Date().toISOString(),
     });
   });
@@ -145,10 +148,12 @@ export function createApiServer(deps: {
         return;
       }
 
+      const borrower = typeof req.body?.borrower === "string" ? req.body.borrower : undefined;
       const decision = await deps.underwriteLoop.quoteRequest(
         marketKey,
         collateralAmount,
-        requestedUsdc
+        requestedUsdc,
+        borrower
       );
       res.json({ decision });
     } catch (err) {
@@ -266,6 +271,10 @@ export function createApiServer(deps: {
     } catch (err) {
       sendError(res, err, "ENS records couldn't be read right now. Please try again shortly.");
     }
+  });
+
+  app.get("/api/policy", (_req, res) => {
+    res.json({ ensName: `policy.${deps.config.ensRootDomain}`, policy: deps.getPolicy?.() ?? null });
   });
 
   app.get("/api/scenarios", (_req, res) => {

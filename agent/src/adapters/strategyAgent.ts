@@ -131,6 +131,12 @@ export function buildUnderwriteFacts(d: ValuationDecision): string[] {
     `Max LTV after the exit penalty: ${pct(d.effectiveLtvBps)}. Liquidation capacity within slippage cap: ${usd(d.liquidationCapacityUsdc)}.`,
     `Largest safe loan: ${usd(d.maxLoanUsdc)} (${d.reasonCode}).`,
   ];
+  if (d.borrowerCredit) {
+    const c = d.borrowerCredit;
+    facts.push(
+      `Borrower credit (${c.name}): ${c.tier}, ${c.loansRepaid} repaid, ${c.loansLiquidated} liquidated. LTV ceiling adjusted by ${c.adjustBps >= 0 ? "+" : ""}${(c.adjustBps / 100).toFixed(1)}%.`
+    );
+  }
   if (typeof d.attackCostUsdc === "number" && d.attackCostDetail) {
     facts.push(
       `Faking this collateral's price up ${d.attackCostDetail.targetRisePct}% (the point where a loan pays more than the collateral is worth) would cost ${d.attackCostDetail.isLowerBound ? "at least " : ""}${usd(d.attackCostUsdc)} across ${d.attackCostDetail.venues.map((v) => v.venue).join(", ")}.`

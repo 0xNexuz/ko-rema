@@ -13,6 +13,9 @@ export interface RiskParameters {
   liquidationThresholdBps: number;
   hardCapUsdc: number;
   minLoanUsdc: number;
+  /** Every loan must open with at least this exit health (rulebook; default MIN_OPENING_HEALTH). */
+  minOpeningHealth?: number;
+  attackCostSafetyFactor?: number;
 }
 
 export interface ValuationInput {
@@ -35,7 +38,15 @@ export interface ValuationInput {
    */
   attackCostUsdc?: number;
   attackCostSafetyFactor?: number;
+  /**
+   * Borrower credit from their ENS credit name: added to the LTV ceiling. Positive adjustments can
+   * never push opening health below CREDIT_FLOOR_OPENING_HEALTH.
+   */
+  creditLtvAdjustBps?: number;
 }
+
+/** Even the best borrower opens above the 1.15 defense band. */
+export const CREDIT_FLOOR_OPENING_HEALTH = 1.18;
 
 /** Every loan must open with exit health at least this far above the liquidation line. */
 export const MIN_OPENING_HEALTH = 1.25;
@@ -241,8 +252,10 @@ export function evaluateLoanRequest(input: ValuationInput): ValuationDecision {
     v2RouteDescription,
     marketOpenDebtUsdc = 0,
     attackCostUsdc,
-    attackCostSafetyFactor = 0.5,
+    creditLtvAdjustBps = 0,
   } = input;
+  const attackCostSafetyFactor = input.attackCostSafetyFactor ?? risk.attackCostSafetyFactor ?? 0.5;
+  const minOpeningHealth = risk.minOpeningHealth ?? MIN_OPENING_HEALTH;
 
   const oracleValueUsdc = roundUsd(collateralAmount * oraclePriceUsd);
   const exitQuote = computeExitQuote(
@@ -287,7 +300,11 @@ export function evaluateLoanRequest(input: ValuationInput): ValuationDecision {
   const penaltyBps = Math.round(haircutBps * 0.75 + exitQuote.priceImpactBps * 0.5);
   // LTV ceiling: a loan at max LTV must open with exit health >= MIN_OPENING_HEALTH, so the
   // defense loop never has to act on a loan the moment it is approved.
-  const healthLtvCeilingBps = Math.floor(risk.liquidationThresholdBps / MIN_OPENING_HEALTH);
+  const baseCeilingBps = Math.floor(risk.liquidationThresholdBps / minOpeningHealth);
+  const healthLtvCeilingBps =
+    creditLtvAdjustBps >= 0
+      ? Math.min(baseCeilingBps + creditLtvAdjustBps, Math.floor(risk.liquidationThresholdBps / CREDIT_FLOOR_OPENING_HEALTH))
+      : Math.max(0, baseCeilingBps + creditLtvAdjustBps);
   const effectiveLtvBps = Math.min(
     healthLtvCeilingBps,
     Math.max(risk.minLtvBps, risk.baseLtvBps - penaltyBps)

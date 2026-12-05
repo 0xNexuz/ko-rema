@@ -59,7 +59,10 @@ export class MarketDataService {
   /** Break-even inflation for a loan at this market's LTV ceiling: 1 / maxLTV - 1. */
   ltvCeilingBps(marketKey: MarketKey): number {
     const def = this.config.markets[marketKey];
-    return Math.min(this.config.risk.baseLtvBps, Math.floor(def.liquidationThresholdBps / MIN_OPENING_HEALTH));
+    return Math.min(
+      this.config.risk.baseLtvBps,
+      Math.floor(def.liquidationThresholdBps / (this.config.risk.minOpeningHealth ?? MIN_OPENING_HEALTH))
+    );
   }
 
   private async loadAttackCost(marketKey: MarketKey): Promise<AttackCostReport | null> {
@@ -143,7 +146,7 @@ export class MarketDataService {
       this.isPaused(marketKey) || sampleDecision.manipulationFlagged
         ? "paused"
         : sampleDecision.effectiveLtvBps <
-            Math.min(this.config.risk.baseLtvBps, Math.floor(def.liquidationThresholdBps / MIN_OPENING_HEALTH)) - 300
+            this.ltvCeilingBps(marketKey) - 300
           ? "tightened"
           : "active";
 

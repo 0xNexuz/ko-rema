@@ -76,6 +76,8 @@ export class DefenseLoop {
   private readonly ensBaselines = new Map<MarketKey, PublishedRiskBaseline>();
   private readonly lastDefenseAt = new Map<number, number>();
   private readonly holdStartedAt = new Map<number, number>();
+  private readonly lastStatus = new Map<number, string>();
+  private statusPrimed = false;
   private policyOverrides: Partial<{ maxHoldMinutes: number; holdMinCexHealth: number; maxDivergenceBps: number }> = {};
 
   constructor(
@@ -199,6 +201,8 @@ export class DefenseLoop {
       }
     }
 
+    await this.trackOutcomes().catch((err) => console.error("[ko-rema/loop2] outcome tracking failed:", err));
+
     if (this.loanStore.isWritable()) {
       const activeLoans = await this.loanStore.fetchActiveLoans();
       for (const loan of activeLoans) {
@@ -211,6 +215,24 @@ export class DefenseLoop {
     }
 
     return report;
+  }
+
+  /** Writes repaid / liquidated outcomes to each borrower's ENS credit name when a loan closes. */
+  private async trackOutcomes(): Promise<void> {
+    if (!this.ens.isWritable() || !this.loanStore.isReadable()) return;
+    const loans = await this.loanStore.fetchAllLoans();
+    for (const loan of loans) {
+      const prev = this.lastStatus.get(loan.loanId);
+      this.lastStatus.set(loan.loanId, loan.status);
+      if (!this.statusPrimed || prev !== "ACTIVE") continue;
+      if (loan.status === "REPAID" || loan.status === "LIQUIDATED") {
+        const outcome = loan.status === "REPAID" ? "repaid" : "liquidated";
+        await this.ens
+          .recordBorrowerOutcome(loan.borrower, outcome, loan.loanId)
+          .catch((err) => console.error(`[ko-rema/loop2] credit update for loan #${loan.loanId} failed:`, err));
+      }
+    }
+    this.statusPrimed = true;
   }
 
   private async maybePublishEns(

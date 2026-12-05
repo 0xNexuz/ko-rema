@@ -7,6 +7,7 @@ import { MarketDataService } from "../adapters/marketData.js";
 import { StrategyAgent } from "../adapters/strategyAgent.js";
 import { evaluateLoanRequest } from "../math/valuation.js";
 import { LoanStore } from "./loanStore.js";
+import { CREDIT_TIER_LTV_ADJUST_BPS, CreditTier } from "../adapters/policy.js";
 
 export interface UnderwriteExecutionResult {
   decision: ValuationDecision;
@@ -43,10 +44,28 @@ export class UnderwritingLoop {
   async quoteRequest(
     marketKey: MarketKey,
     collateralAmount: number,
-    requestedUsdc: number
+    requestedUsdc: number,
+    borrower?: string
   ): Promise<ValuationDecision> {
     const state = await this.marketData.loadMarketState(marketKey, [collateralAmount]);
     const activeOpenDebtUsdc = await this.loanStore.fetchActiveDebtUsdc(marketKey);
+
+    // Borrower credit lives on their ENS credit name (<addr>.borrowers.ko-rema.eth).
+    let credit: { name: string; tier: CreditTier; adjustBps: number; loansRepaid: number; loansLiquidated: number } | null = null;
+    if (borrower && ethers.isAddress(borrower)) {
+      try {
+        const c = await this.ens.readBorrowerCredit(borrower);
+        credit = {
+          name: c.name,
+          tier: c.tier,
+          adjustBps: CREDIT_TIER_LTV_ADJUST_BPS[c.tier] ?? 0,
+          loansRepaid: c.loansRepaid,
+          loansLiquidated: c.loansLiquidated,
+        };
+      } catch (err) {
+        console.error("[ko-rema/loop1] borrower credit unavailable:", err);
+      }
+    }
 
     const deterministic = evaluateLoanRequest({
       marketKey,
@@ -65,7 +84,9 @@ export class UnderwritingLoop {
       v2RouteDescription: state.v2RouteDescription,
       marketOpenDebtUsdc: activeOpenDebtUsdc,
       attackCostUsdc: state.attackCost?.totalCostUsd,
+      creditLtvAdjustBps: credit?.adjustBps ?? 0,
     });
+    if (credit) deterministic.borrowerCredit = credit;
     if (state.attackCost) {
       deterministic.attackCostUsdc = state.attackCost.totalCostUsd;
       deterministic.attackCostDetail = {
@@ -119,7 +140,8 @@ export class UnderwritingLoop {
     const decision = await this.quoteRequest(
       params.marketKey,
       params.collateralAmount,
-      params.requestedUsdc
+      params.requestedUsdc,
+      params.borrower
     );
 
     const hcsRecord: HcsAuditRecord = {
@@ -243,6 +265,10 @@ export class UnderwritingLoop {
       );
       const rc = await tx.wait();
       onChainTxHash = rc?.hash ?? tx.hash;
+      // Open the borrower's ENS credit name (or update it) in the background.
+      this.ens
+        .recordBorrowerOutcome(params.borrower, "opened", params.loanId)
+        .catch((err) => console.error("[ko-rema/loop1] credit name update failed:", err));
     }
 
     // Update agent.ko-rema.eth ENSv2 track record via scoped EAC role

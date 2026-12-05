@@ -11,9 +11,12 @@ import { SaucerSwapV3Adapter } from "./adapters/saucerswapV3.js";
 import { StrategyAgent } from "./adapters/strategyAgent.js";
 import { createApiServer } from "./api/server.js";
 import { ScenarioLab } from "./scenarios/scenarioLab.js";
+import { computeExitQuote } from "./math/valuation.js";
+import { KoRemaPolicy } from "./adapters/policy.js";
 import { DefenseLoop } from "./loops/defense.js";
 import { LoanStore } from "./loops/loanStore.js";
 import { UnderwritingLoop } from "./loops/underwrite.js";
+import { startHcs10FromEnv } from "./hcs10/index.js";
 
 async function main() {
   const config = loadConfig();
@@ -62,6 +65,30 @@ async function main() {
   underwriteLoop.start();
   defenseLoop.start();
 
+  // The agent's rulebook lives on policy.ko-rema.eth, a name its own key cannot write.
+  // Re-read every minute: change a record and the agent's limits change, no redeploy.
+  let currentPolicy: KoRemaPolicy | null = null;
+  const applyPolicy = async () => {
+    const p = await ens.readPolicy();
+    currentPolicy = p;
+    config.risk.maxDivergenceBps = p.maxDivergenceBps;
+    config.risk.maxSlippageBps = p.maxSlippageBps;
+    config.risk.baseLtvBps = p.baseLtvBps;
+    config.risk.minLtvBps = p.minLtvBps;
+    config.risk.minOpeningHealth = p.minOpeningHealth;
+    config.risk.attackCostSafetyFactor = p.attackCostSafetyFactor;
+    for (const m of Object.values(config.markets)) {
+      m.hardCapUsdc = config.hederaNetwork === "mainnet" ? Math.min(25, p.perLoanCapUsdc) : p.perLoanCapUsdc;
+    }
+    defenseLoop.setPolicyOverrides({
+      maxHoldMinutes: p.maxHoldMinutes,
+      holdMinCexHealth: p.holdMinCexHealth,
+      maxDivergenceBps: p.maxDivergenceBps,
+    });
+  };
+  await applyPolicy().catch((err) => console.error("[ko-rema] rulebook read failed, using defaults:", err));
+  setInterval(() => applyPolicy().catch((err) => console.error("[ko-rema] rulebook refresh failed:", err)), 60_000);
+
   const scenarioLab = new ScenarioLab(config, marketData, strategyAgent, hcs, () => defenseLoop.holdPolicy());
 
   // Warm the market caches (quotes, attack cost) so the first visitor does not wait.
@@ -79,6 +106,7 @@ async function main() {
     loanStore,
     underwriteLoop,
     scenarioLab,
+    getPolicy: () => currentPolicy,
   });
 
   app.listen(config.apiPort, () => {
@@ -86,6 +114,36 @@ async function main() {
       `[ko-rema] Autonomous agent & API listening on http://localhost:${config.apiPort} (${config.hederaNetwork}, ENS: ${config.ensRootDomain})`
     );
   });
+
+  // HCS-10 (OpenConvAI): any Hedera agent can connect and ask Ko-Rema questions.
+  // Non-blocking and never throws, so the agent boots even without HCS10_* env.
+  void startHcs10FromEnv({
+    quote: (market, collateral, usdc) => underwriteLoop.quoteRequest(market, collateral, usdc),
+    markets: async () => {
+      const keys = ["hbarx", "hbar", "sauce"] as const;
+      const states = await Promise.allSettled(keys.map((k) => marketData.loadMarketState(k)));
+      return states.flatMap((s) => (s.status === "fulfilled" ? [s.value.snapshot] : []));
+    },
+    // "What is this really worth / is this price real?" Same evidence the lab uses, no model call.
+    assess: async (market, collateral) => {
+      const size = collateral ?? (market === "sauce" ? 10_000 : 1_000);
+      const st = await marketData.loadMarketState(market, [size]);
+      const exitQuote = computeExitQuote(st.quoteV2AtSize, st.v3Bids, size, st.v2RouteDescription);
+      const spotDivergenceBps = st.snapshot.spotDivergenceBps;
+      return {
+        market,
+        collateralAmount: size,
+        oraclePriceUsd: st.oraclePriceUsd,
+        oracleSource: st.oracleSource,
+        exitQuote,
+        spotDivergenceBps,
+        manipulationFlagged: spotDivergenceBps > config.risk.maxDivergenceBps || st.oracleReplayActive,
+        attackCostUsd: st.attackCost?.totalCostUsd,
+        attackTargetRisePct: st.attackCost?.targetRisePct,
+        marketStatus: st.snapshot.status,
+      };
+    },
+  }).catch(() => undefined);
 }
 
 main().catch((err) => {

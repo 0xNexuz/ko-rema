@@ -176,6 +176,8 @@ export interface ValuationDecision {
   /** Live cost to fake this collateral's price (oracle books + pool) to the break-even point. */
   attackCostUsdc?: number;
   attackCostDetail?: { targetRisePct: number; isLowerBound: boolean; venues: Array<{ venue: string; costUsd: number }> };
+  /** The borrower's ENS credit name and what it did to their LTV. */
+  borrowerCredit?: { name: string; tier: string; adjustBps: number; loansRepaid: number; loansLiquidated: number };
 }
 
 export type HcsEventType =

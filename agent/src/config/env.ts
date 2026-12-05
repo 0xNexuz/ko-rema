@@ -61,6 +61,9 @@ export interface AgentConfig {
     minLtvBps: number;
     liquidationThresholdBps: number;
     minLoanUsdc: number;
+    /** From the ENS rulebook (policy.ko-rema.eth). */
+    minOpeningHealth?: number;
+    attackCostSafetyFactor?: number;
   };
   markets: Record<MarketKey, MarketDefinition>;
 }
