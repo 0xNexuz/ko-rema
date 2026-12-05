@@ -3,6 +3,7 @@ import {
   AgentEnsIdentity,
   ENS_AGENT_RECORD_KEYS,
   ENS_MARKET_RECORD_KEYS,
+  ENSIP10_TEXT_ABI,
   ENSV2_PERMISSIONED_RESOLVER_ABI,
   ENSV2_SEPOLIA_CONTRACTS,
   ENSV2_UNIVERSAL_RESOLVER_ABI,
@@ -40,13 +41,20 @@ function dnsEncodeHex(name: string): `0x${string}` {
 function getEnsProvider(): ethers.JsonRpcProvider {
   const chainId = ENS_RPC_URL.includes("sepolia") ? 11155111 : 1;
   const net = ethers.Network.from(chainId);
-  return new ethers.JsonRpcProvider(ENS_RPC_URL, net, { staticNetwork: net });
+  return new ethers.JsonRpcProvider(ENS_RPC_URL, net, {
+    staticNetwork: net,
+    batchMaxCount: 4,
+  });
 }
 
-async function resolveTextDirectly(ensName: string, key: string): Promise<string> {
+async function resolveTextKeysDirectly(
+  ensName: string,
+  keys: readonly string[]
+): Promise<string[]> {
   const provider = getEnsProvider();
   const node = ethers.namehash(ensName);
-  const iface = new ethers.Interface(ENSV2_PERMISSIONED_RESOLVER_ABI);
+  const dnsName = dnsEncodeHex(ensName);
+  const textIface = new ethers.Interface(ENSIP10_TEXT_ABI);
 
   if (ENS_RESOLVER_ADDRESS && ENS_RESOLVER_ADDRESS !== ethers.ZeroAddress) {
     const resolver = new ethers.Contract(
@@ -54,7 +62,20 @@ async function resolveTextDirectly(ensName: string, key: string): Promise<string
       ENSV2_PERMISSIONED_RESOLVER_ABI,
       provider
     );
-    return String(await resolver.text(node, key));
+    const calls = keys.map((key) =>
+      resolver.interface.encodeFunctionData("resolve", [
+        dnsName,
+        textIface.encodeFunctionData("text", [node, key]),
+      ])
+    );
+    const rawResults: string[] = await resolver.multicall.staticCall(calls);
+    return rawResults.map((raw) => {
+      if (!raw || raw === "0x") return "";
+      const [innerBytes] = resolver.interface.decodeFunctionResult("resolve", raw);
+      if (!innerBytes || innerBytes === "0x") return "";
+      const [decoded] = textIface.decodeFunctionResult("text", innerBytes);
+      return String(decoded);
+    });
   }
 
   const universal = new ethers.Contract(
@@ -62,10 +83,18 @@ async function resolveTextDirectly(ensName: string, key: string): Promise<string
     ENSV2_UNIVERSAL_RESOLVER_ABI,
     provider
   );
-  const calldata = iface.encodeFunctionData("text", [node, key]);
-  const [rawResult] = await universal.resolve(dnsEncodeHex(ensName), calldata);
-  const [decoded] = iface.decodeFunctionResult("text", rawResult);
-  return String(decoded);
+  const out: string[] = [];
+  for (const key of keys) {
+    const calldata = textIface.encodeFunctionData("text", [node, key]);
+    const [rawResult] = await universal.resolve(dnsName, calldata);
+    if (!rawResult || rawResult === "0x") {
+      out.push("");
+    } else {
+      const [decoded] = textIface.decodeFunctionResult("text", rawResult);
+      out.push(String(decoded));
+    }
+  }
+  return out;
 }
 
 /**
@@ -74,9 +103,7 @@ async function resolveTextDirectly(ensName: string, key: string): Promise<string
  * any centralized backend API.
  */
 export async function resolveMarketFromEnsV2(ensName: string): Promise<MarketEnsRecords> {
-  const values = await Promise.all(
-    ENS_MARKET_RECORD_KEYS.map((key) => resolveTextDirectly(ensName, key))
-  );
+  const values = await resolveTextKeysDirectly(ensName, ENS_MARKET_RECORD_KEYS);
   const [loanbook, hcsTopic, haircut, maxLTV, capacity, statusRaw] = values;
   const status: MarketStatus =
     statusRaw === "paused" || statusRaw === "tightened" ? statusRaw : "active";
@@ -96,9 +123,7 @@ export async function resolveMarketFromEnsV2(ensName: string): Promise<MarketEns
 export async function resolveAgentFromEnsV2(
   ensName = `agent.${ENS_ROOT_DOMAIN}`
 ): Promise<AgentEnsIdentity> {
-  const values = await Promise.all(
-    ENS_AGENT_RECORD_KEYS.map((key) => resolveTextDirectly(ensName, key))
-  );
+  const values = await resolveTextKeysDirectly(ensName, ENS_AGENT_RECORD_KEYS);
   const [hederaAccount, hcsTopic, loansUnderwritten, attacksBlocked, badDebtUsdc, strategyModel] =
     values;
 

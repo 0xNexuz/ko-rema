@@ -44,12 +44,23 @@ export const MOCK_ORACLE_ABI = [
 ] as const;
 
 export const ENSV2_PERMISSIONED_RESOLVER_ABI = [
+  "function initialize((address account, uint256 roleBitmap)[] grants, bytes[] calls)",
   "function setText(bytes name, string key, string value)",
-  "function text(bytes32 node, string key) view returns (string)",
-  "function multicall(bytes[] data) returns (bytes[] results)",
+  "function setAddress(bytes name, uint256 coinType, bytes addressBytes)",
+  "function resolve(bytes name, bytes data) view returns (bytes)",
+  "function multicall(bytes[] calls) returns (bytes[] results)",
+  "function decodeSetter(bytes setter) pure returns (bytes arg, uint256 resource, uint256 roleBitmap)",
+  "function grantSetterRoles(bytes setter, address account) returns (bool)",
+  "function grantRoles(uint256 resource, uint256 roleBitmap, address account) returns (bool)",
+  "function grantRootRoles(uint256 roleBitmap, address account) returns (bool)",
+  "function revokeRoles(uint256 resource, uint256 roleBitmap, address account) returns (bool)",
+  "function revokeRootRoles(uint256 roleBitmap, address account) returns (bool)",
   "function hasRoles(uint256 resource, uint256 roleBitmap, address account) view returns (bool)",
-  "function grantRoles(uint256 resource, uint256 roleBitmap, address account)",
-  "function revokeRoles(uint256 resource, uint256 roleBitmap, address account)",
+  "function hasRootRoles(uint256 roleBitmap, address account) view returns (bool)",
+] as const;
+
+export const ENSIP10_TEXT_ABI = [
+  "function text(bytes32 node, string key) view returns (string)",
 ] as const;
 
 export const ENSV2_UNIVERSAL_RESOLVER_ABI = [
@@ -59,6 +70,7 @@ export const ENSV2_UNIVERSAL_RESOLVER_ABI = [
 
 export const ENSV2_VERIFIABLE_FACTORY_ABI = [
   "function deployProxy(address implementation, uint256 salt, bytes data) returns (address proxy)",
+  "function predictProxyAddress(address deployer, uint256 salt) view returns (address)",
   "function verifyContract(address proxy) view returns (address implementation)",
 ] as const;
 

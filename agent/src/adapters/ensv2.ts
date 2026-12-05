@@ -4,6 +4,7 @@ import {
   AgentEnsIdentity,
   ENS_AGENT_RECORD_KEYS,
   ENS_MARKET_RECORD_KEYS,
+  ENSIP10_TEXT_ABI,
   ENSV2_PERMISSIONED_RESOLVER_ABI,
   ENSV2_UNIVERSAL_RESOLVER_ABI,
   MarketEnsRecords,
@@ -53,7 +54,13 @@ export class EnsV2Adapter {
 
     if (params.rpcUrl) {
       const net = ethers.Network.from(params.chainId);
-      this.provider = new ethers.JsonRpcProvider(params.rpcUrl, net, { staticNetwork: net });
+      const req = new ethers.FetchRequest(params.rpcUrl);
+      req.timeout = 60_000;
+      this.provider = new ethers.JsonRpcProvider(req, net, {
+        staticNetwork: net,
+        pollingInterval: 8000,
+        batchMaxCount: 4,
+      });
       if (
         params.agentPrivateKey &&
         params.agentPrivateKey.startsWith("0x") &&
@@ -164,15 +171,16 @@ export class EnsV2Adapter {
     };
   }
 
-  private async resolveTextKey(ensName: string, key: string): Promise<string> {
+  private async resolveTextKeys(ensName: string, keys: readonly string[]): Promise<string[]> {
     if (!this.provider) {
       throw new Error("ENSv2 RPC provider not configured (set ENS_RPC_URL in .env).");
     }
 
     const node = ethers.namehash(ensName);
-    const iface = new ethers.Interface(ENSV2_PERMISSIONED_RESOLVER_ABI);
+    const dnsName = encodeDnsName(ensName);
+    const textIface = new ethers.Interface(ENSIP10_TEXT_ABI);
 
-    // 1. Prefer direct PermissionedResolver read if configured
+    // 1. Single-RPC-call multicall(resolve(...)) on deployed ENSv2 PermissionedResolver
     if (
       this.permissionedResolverAddress &&
       this.permissionedResolverAddress !== ethers.ZeroAddress
@@ -182,25 +190,44 @@ export class EnsV2Adapter {
         ENSV2_PERMISSIONED_RESOLVER_ABI,
         this.provider
       );
-      return String(await resolver.text(node, key));
+      const calls = keys.map((key) =>
+        resolver.interface.encodeFunctionData("resolve", [
+          dnsName,
+          textIface.encodeFunctionData("text", [node, key]),
+        ])
+      );
+      const rawResults: string[] = await resolver.multicall.staticCall(calls);
+      return rawResults.map((raw) => {
+        if (!raw || raw === "0x") return "";
+        const [innerBytes] = resolver.interface.decodeFunctionResult("resolve", raw);
+        if (!innerBytes || innerBytes === "0x") return "";
+        const [decoded] = textIface.decodeFunctionResult("text", innerBytes);
+        return String(decoded);
+      });
     }
 
-    // 2. Otherwise resolve via ENSv2 UniversalResolverV2
+    // 2. Fallback via ENSv2 UniversalResolverV2
     const universal = new ethers.Contract(
       this.universalResolverAddress,
       ENSV2_UNIVERSAL_RESOLVER_ABI,
       this.provider
     );
-    const calldata = iface.encodeFunctionData("text", [node, key]);
-    const [rawResult] = await universal.resolve(encodeDnsName(ensName), calldata);
-    const [decoded] = iface.decodeFunctionResult("text", rawResult);
-    return String(decoded);
+    const out: string[] = [];
+    for (const key of keys) {
+      const calldata = textIface.encodeFunctionData("text", [node, key]);
+      const [rawResult] = await universal.resolve(dnsName, calldata);
+      if (!rawResult || rawResult === "0x") {
+        out.push("");
+      } else {
+        const [decoded] = textIface.decodeFunctionResult("text", rawResult);
+        out.push(String(decoded));
+      }
+    }
+    return out;
   }
 
   async readMarketRecords(ensName: string): Promise<MarketEnsRecords> {
-    const values = await Promise.all(
-      ENS_MARKET_RECORD_KEYS.map((key) => this.resolveTextKey(ensName, key))
-    );
+    const values = await this.resolveTextKeys(ensName, ENS_MARKET_RECORD_KEYS);
     const [loanbook, hcsTopic, haircut, maxLTV, capacity, statusRaw] = values;
     const status: MarketStatus =
       statusRaw === "paused" || statusRaw === "tightened" ? statusRaw : "active";
@@ -218,9 +245,7 @@ export class EnsV2Adapter {
   }
 
   async readAgentIdentity(ensName: string): Promise<AgentEnsIdentity> {
-    const values = await Promise.all(
-      ENS_AGENT_RECORD_KEYS.map((key) => this.resolveTextKey(ensName, key))
-    );
+    const values = await this.resolveTextKeys(ensName, ENS_AGENT_RECORD_KEYS);
     const [hederaAccount, hcsTopic, loansUnderwritten, attacksBlocked, badDebtUsdc, strategyModel] =
       values;
 

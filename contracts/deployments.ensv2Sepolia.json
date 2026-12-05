@@ -1,0 +1,20 @@
+{
+  "network": "sepolia",
+  "chainId": 11155111,
+  "deployedAt": "2026-12-05T13:55:21.892Z",
+  "verifiableFactory": "0xDa70306C98E97eCe36F997a21368e53298572991",
+  "permissionedResolverImpl": "0x115eb53F0c60696633855F90b138178Fb40b2b2C",
+  "permissionedResolverProxy": "0xFA186074fB0A05e89E812e87a9284aDb1ACA99E9",
+  "deployTxHash": "0x51e9c65a29398d8a5792de107b1c6b0d6ae458cf3963a842ee9974a177f0cb29",
+  "adminAddress": "0x9fEDB5CA2a2Cb0f9E0c177F2E65A1A133d783550",
+  "agentAddress": "0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4",
+  "eacScopedRole": "ROLE_SET_TEXT (16)",
+  "eacSetAddressBlockedProof": true,
+  "agentEnsName": "agent.ko-rema.eth",
+  "agentPublishTx": "0xbb48072ae3ca3e34c2fc5e8f237ff22b070af3dc904b0f76ad1620f2d6d28d98",
+  "marketPublishTxs": {
+    "hbarx.ko-rema.eth": "already-published",
+    "hbar.ko-rema.eth": "0xa06cb68b669db9885d80dc4dbe9e742ac162aa446fb1b7b943fac47dae464bcd",
+    "sauce.ko-rema.eth": "0x7fa0055cc155cab994e9a247effedeabfe6e5e1b95d74e109419d9c26f3bd643"
+  }
+}

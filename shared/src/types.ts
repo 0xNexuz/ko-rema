@@ -69,11 +69,11 @@ export const HEDERA_TESTNET_CONTRACTS = {
  */
 export const ENSV2_SEPOLIA_CONTRACTS = {
   chainId: 11155111,
-  ethRegistry: "0xf60aba43e1f7f3dab1186ff03b561401c9df85e2" as const,
   universalResolver: "0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe" as const,
-  universalResolverImpl: "0x24e1d8e068620b647ca097f961a61055f4f42d72" as const,
-  verifiableFactory: "0xda70306c98e97ece36f997a21368e53298572991" as const,
-  permissionedResolverImpl: "0x565b0f456a04ac9b48758190e90030623cff57c5" as const,
+  verifiableFactory: "0xDa70306C98E97eCe36F997a21368e53298572991" as const,
+  permissionedResolverImpl: "0x115eb53F0c60696633855F90b138178Fb40b2b2C" as const,
+  roleSetAddress: 1n,
+  roleSetText: 16n,
 } as const;
 
 export const ENS_MARKET_RECORD_KEYS = [
