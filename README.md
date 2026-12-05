@@ -116,12 +116,15 @@ Everything below ran on Hedera testnet and can be checked on HashScan.
 | *Extra:* reacts to live data | Every decision reads real `QuoterV2` quotes from SaucerSwap mainnet, the live V3 order book, and an independent price. |
 | *Extra:* guardrails | The fixed safety rules, including a hard cap per loan, are enforced in code before every action. |
 | *Extra:* useful decision audit trail on HCS | Each verdict and its reasoning is posted to **Hedera Consensus Service** before it is executed: [agent](https://hashscan.io/testnet/topic/0.0.11742470), [HBARX](https://hashscan.io/testnet/topic/0.0.11742471), [HBAR](https://hashscan.io/testnet/topic/0.0.11742472), [SAUCE](https://hashscan.io/testnet/topic/0.0.11742474). The app's Audit log page reads it back. |
+| *Extra:* multiple agents coordinating | **Any agent on Hedera can call Ko-Rema over HCS-10 (OpenConvAI).** Ko-Rema is registered as an HCS-10 agent ([account 0.0.11753348](https://hashscan.io/testnet/account/0.0.11753348), inbound topic [0.0.11753351](https://hashscan.io/testnet/topic/0.0.11753351), HCS-11 profile) and listed in the Hashgraph Online registry. Another agent opens a connection and asks, in JSON or plain English: "what is 50000 SAUCE really worth?", "borrow 200 USDC against 50k SAUCE", "markets". Ko-Rema answers on Hedera with the real exit value, whether the price looks real, and what it would cost to fake. A second agent, Treasury Bot, did exactly that: [conversation on HashScan](https://hashscan.io/testnet/topic/0.0.11753613). Try it: `npm --workspace=agent run ask:korema`. |
+| *Extra:* on-chain agent identity (ERC-8004 / HCS-14) | ERC-8004 agent [#439 on Hedera testnet](https://hashscan.io/testnet/transaction/0x8b542324415a10ee295c30e566ebe72e819784a1928b7b89b5ec1ce37b3ecf47), owned by the same key that signs every loan action; an HCS-14 UAID from the Hashgraph Online registry; both linked from `agent.ko-rema.eth` (ENSIP-25). |
 
 Hedera pieces used:
 
 - **Smart Contract Service** runs `LoanBook.sol`, which holds collateral and USDC.
 - **Consensus Service (HCS)** is the audit log. The app's Audit log page reads it back.
 - **Mirror Node** is where the app reads the log history from.
+- **HCS-10 / HCS-11** let other agents find Ko-Rema and talk to it over consensus topics.
 - **SaucerSwap**, Hedera's main exchange, is the price check: `QuoterV2` on mainnet prices every loan and every liquidation chunk.
 
 ### ENS: Best Integration of AI Agents with ENSv2
