@@ -103,17 +103,164 @@ export function verifyAndClampStrategy(
     action = "DOWNSIZE_APPROVE";
   }
 
-  const safeUnwindPct = Math.max(0, Math.min(100, Number(raw.preemptiveUnwindPct) || 0));
-
+  // Venue and unwind are decided at defense time (decideDefense), not when a loan is opened.
   return {
     strategyAction: action,
     proposedLtvBps: safeLtvBps,
     proposedApprovedUsdc: safeApprovedUsdc,
-    exitVenuePreference: raw.exitVenuePreference || d.exitQuote.venue,
-    preemptiveUnwindPct: safeUnwindPct,
+    exitVenuePreference: d.exitQuote.venue,
+    preemptiveUnwindPct: 0,
     reasoning: raw.reasoning,
     modelUsed,
     clampedByGuardrail: clamped,
+    guardrailNote: notes.length > 0 ? notes.join("; ") : undefined,
+  };
+}
+
+const usd = (n: number) => `$${n.toFixed(2)}`;
+const pct = (bps: number) => `${(bps / 100).toFixed(1)}%`;
+
+/** Numbers and comparisons computed in code. The model may only quote these. */
+export function buildUnderwriteFacts(d: ValuationDecision): string[] {
+  const facts = [
+    `Collateral: ${d.collateralAmount} ${d.collateralSymbol}. Requested loan: ${usd(d.requestedUsdc)}.`,
+    `Oracle value: ${usd(d.oracleValueUsdc)}. Real SaucerSwap sell quote for this exact size: ${usd(d.exitQuote.bestExitUsdc)}.`,
+    d.exitQuote.bestExitUsdc < d.oracleValueUsdc
+      ? `The sell quote is ${pct(d.haircutBps)} below the oracle value, so collateral is valued at the sell quote ${usd(d.collateralValueUsdc)}.`
+      : `The sell quote is not below the oracle value, so collateral is valued at the oracle value ${usd(d.collateralValueUsdc)}.`,
+    `Max LTV after the exit penalty: ${pct(d.effectiveLtvBps)}. Liquidation capacity within slippage cap: ${usd(d.liquidationCapacityUsdc)}.`,
+    `Largest safe loan: ${usd(d.maxLoanUsdc)} (${d.reasonCode}).`,
+  ];
+  if (d.manipulationFlagged) {
+    facts.push(
+      `Oracle and live sell price differ by ${pct(d.spotDivergenceBps)}, above the manipulation limit. The market must pause.`
+    );
+  }
+  return facts;
+}
+
+function plainSummary(d: ValuationDecision, final: AgentStrategyProposal): string {
+  if (d.manipulationFlagged) {
+    return `The oracle says ${usd(d.oracleValueUsdc)} but this collateral really sells for ${usd(d.exitQuote.bestExitUsdc)} (gap ${pct(d.spotDivergenceBps)}). That gap looks like price manipulation, so the loan is refused and the market paused.`;
+  }
+  if (final.proposedApprovedUsdc <= 0) {
+    return `Refused: ${d.reasonCode.replace(/_/g, " ").toLowerCase()}. The collateral sells for ${usd(d.exitQuote.bestExitUsdc)} right now.`;
+  }
+  return `The collateral sells for ${usd(d.exitQuote.bestExitUsdc)} right now against an oracle value of ${usd(d.oracleValueUsdc)}, so it is valued at ${usd(d.collateralValueUsdc)}. Approved ${usd(final.proposedApprovedUsdc)} of the ${usd(d.requestedUsdc)} asked at ${pct(final.proposedLtvBps)} LTV.`;
+}
+
+/**
+ * Keeps the model's wording only if every dollar figure and percentage in it matches a number
+ * the code computed. Otherwise the explanation is written from the computed numbers.
+ */
+export function checkedReasoning(
+  reasoning: string,
+  facts: string[],
+  d: ValuationDecision,
+  final: AgentStrategyProposal
+): string {
+  const allowed = new Set<string>();
+  const add = (text: string) => {
+    for (const m of text.matchAll(/\$?([0-9][0-9,]*\.?[0-9]*)%?/g)) {
+      const n = Number(m[1].replace(/,/g, ""));
+      if (Number.isFinite(n)) allowed.add(n.toFixed(1));
+    }
+  };
+  facts.forEach(add);
+  add(usd(final.proposedApprovedUsdc));
+  add(pct(final.proposedLtvBps));
+  add(`${final.proposedLtvBps}`);
+
+  const text = (reasoning || "").trim();
+  if (!text) return plainSummary(d, final);
+  const used = [...text.matchAll(/\$([0-9][0-9,]*\.?[0-9]*)|([0-9][0-9,]*\.?[0-9]*)%/g)];
+  const ok = used.every((m) => {
+    const n = Number((m[1] ?? m[2]).replace(/,/g, ""));
+    return allowed.has(n.toFixed(1));
+  });
+  return ok ? text : plainSummary(d, final);
+}
+
+export interface DefenseContext {
+  loanId: number;
+  symbol: string;
+  health: number;
+  warningHealth: number;
+  collateralAmount: number;
+  debtUsdc: number;
+  exitValueUsdc: number;
+  /** Smallest chunk count that keeps every chunk inside the slippage-capped capacity. */
+  minChunks: number;
+  facts: string[];
+  quoteLadder: Array<{ size: number; usdcOut: number }>;
+  telemetry: OrderbookTelemetry;
+}
+
+export interface DefenseDecision {
+  action: "HOLD" | "PARTIAL_UNWIND" | "CHUNKED_LIQUIDATION";
+  /** Collateral to sell now, in tokens. */
+  sellTokens: number;
+  chunkCount: number;
+  reasoning: string;
+  modelUsed: string;
+  clampedByGuardrail: boolean;
+  guardrailNote?: string;
+}
+
+export function clampDefenseDecision(
+  raw: { action?: string; unwindPct?: number; chunkCount?: number; reasoning?: string },
+  ctx: DefenseContext,
+  modelUsed: string
+): DefenseDecision {
+  const notes: string[] = [];
+  let action = (raw.action ?? "").toUpperCase() as DefenseDecision["action"];
+  if (!["HOLD", "PARTIAL_UNWIND", "CHUNKED_LIQUIDATION"].includes(action)) {
+    action = ctx.health < 1 ? "CHUNKED_LIQUIDATION" : "HOLD";
+    if (modelUsed.startsWith("rules-only")) notes.push("Fixed rules decided (AI unavailable)");
+    else notes.push("Model returned no valid action; fixed rules decided");
+  }
+  if (ctx.health < 1 && action !== "CHUNKED_LIQUIDATION") {
+    notes.push(`Health ${ctx.health.toFixed(3)} is below 1.000, liquidation is mandatory`);
+    action = "CHUNKED_LIQUIDATION";
+  }
+
+  let chunkCount = Math.round(Number(raw.chunkCount) || ctx.minChunks);
+  if (chunkCount < ctx.minChunks) {
+    notes.push(`Chunks raised to ${ctx.minChunks} to stay inside the slippage cap`);
+    chunkCount = ctx.minChunks;
+  }
+  if (chunkCount > 8) chunkCount = 8;
+
+  let sellTokens = 0;
+  if (action === "CHUNKED_LIQUIDATION") {
+    sellTokens = ctx.collateralAmount;
+  } else if (action === "PARTIAL_UNWIND") {
+    let p = Number(raw.unwindPct) || 0;
+    if (p > 50) {
+      notes.push("Partial unwind capped at 50%");
+      p = 50;
+    }
+    if (p <= 0) {
+      action = "HOLD";
+    } else {
+      sellTokens = Math.round(ctx.collateralAmount * (p / 100) * 10_000) / 10_000;
+      chunkCount = Math.max(1, Math.min(chunkCount, ctx.minChunks));
+    }
+  }
+  if (action === "HOLD") {
+    sellTokens = 0;
+    chunkCount = 0;
+  }
+
+  return {
+    action,
+    sellTokens,
+    chunkCount,
+    reasoning:
+      (raw.reasoning ?? "").trim() ||
+      `Loan #${ctx.loanId} exit health ${ctx.health.toFixed(3)} against a warning level of ${ctx.warningHealth.toFixed(2)}.`,
+    modelUsed,
+    clampedByGuardrail: notes.length > 0,
     guardrailNote: notes.length > 0 ? notes.join("; ") : undefined,
   };
 }
@@ -133,46 +280,104 @@ export class StrategyAgent {
     return Boolean(this.config.openaiApiKey);
   }
 
-  async decideStrategy(ctx: StrategyContext): Promise<AgentStrategyProposal> {
-    if (!this.isConfigured()) {
-      throw new Error(
-        `AI Strategy Brain requires a live LLM API key. Set ${
-          this.config.llmProvider === "glm"
-            ? "GLM_API_KEY"
-            : this.config.llmProvider === "gemini"
-              ? "GEMINI_API_KEY"
-              : "OPENAI_API_KEY"
-        } in .env (no hardcoded fallback strategies allowed).`
-      );
-    }
-
-    const prompt = this.buildPrompt(ctx);
-    const rawText =
-      this.config.llmProvider === "glm"
-        ? await this.callGlm(prompt)
-        : this.config.llmProvider === "gemini"
-          ? await this.callGemini(prompt)
-          : await this.callOpenAi(prompt);
-
-    const parsed = this.parseJsonOutput(rawText);
-    const modelUsed =
-      this.config.llmProvider === "glm"
-        ? `glm:${this.config.glmModel}`
-        : this.config.llmProvider === "gemini"
-          ? `gemini:${this.config.geminiModel}`
-          : `openai:${this.config.openaiModel}`;
-
-    return verifyAndClampStrategy(parsed, ctx, modelUsed);
+  modelName(): string {
+    return this.config.llmProvider === "glm"
+      ? `glm:${this.config.glmModel}`
+      : this.config.llmProvider === "gemini"
+        ? `gemini:${this.config.geminiModel}`
+        : `openai:${this.config.openaiModel}`;
   }
 
-  private buildPrompt(ctx: StrategyContext): string {
+  private async complete(prompt: string): Promise<string> {
+    if (!this.isConfigured()) throw new Error("No LLM API key configured");
+    return this.config.llmProvider === "glm"
+      ? this.callGlm(prompt)
+      : this.config.llmProvider === "gemini"
+        ? this.callGemini(prompt)
+        : this.callOpenAi(prompt);
+  }
+
+  /**
+   * Underwriting strategy. The model may tighten LTV or downsize inside the fixed safety envelope.
+   * If the model is unreachable, the fixed rules decide alone and the response says so.
+   */
+  async decideStrategy(ctx: StrategyContext): Promise<AgentStrategyProposal> {
+    const facts = buildUnderwriteFacts(ctx.deterministic);
+    let parsed: RawAiStrategyOutput;
+    let modelUsed = this.modelName();
+    try {
+      const rawText = await this.complete(this.buildPrompt(ctx, facts));
+      parsed = this.parseJsonOutput(rawText);
+    } catch (err) {
+      console.error("[ko-rema/strategy] LLM unavailable, fixed rules decide alone:", err);
+      modelUsed = "rules-only (AI unavailable)";
+      parsed = {
+        strategyAction: ctx.deterministic.action === "REJECT" ? "REJECT" : "APPROVE",
+        proposedLtvBps: ctx.deterministic.effectiveLtvBps,
+        proposedApprovedUsdc: ctx.deterministic.approvedUsdc,
+        exitVenuePreference: ctx.deterministic.exitQuote.venue,
+        preemptiveUnwindPct: 0,
+        reasoning: "",
+      };
+    }
+
+    const verified = verifyAndClampStrategy(parsed, ctx, modelUsed);
+    verified.reasoning = checkedReasoning(verified.reasoning, facts, ctx.deterministic, verified);
+    return verified;
+  }
+
+  /**
+   * Defense decision for one open loan whose exit-based health is in the warning band or below 1.
+   * The model chooses HOLD, a partial unwind, or a chunked liquidation and how many chunks; the
+   * guardrail forces liquidation below health 1.0 and bounds sizes by the slippage capacity.
+   */
+  async decideDefense(ctx: DefenseContext): Promise<DefenseDecision> {
+    const prompt = JSON.stringify(
+      {
+        role: "Ko-Rema defense agent on Hedera",
+        instruction:
+          "An open loan's exit-based health is low. Decide what to do now. Health = (real SaucerSwap sell value x liquidation threshold) / debt. Below 1.0 the loan must be liquidated; you choose how many chunks (more chunks = less price impact but more time exposed). Between 1.0 and the warning level you may HOLD or sell part of the collateral early (PARTIAL_UNWIND, up to 50%) to repay debt before it gets worse. Use the orderbook skew, spread, trade velocity and the quote ladder. Return ONLY JSON matching outputSchema. In reasoning, only use numbers from facts.",
+        facts: ctx.facts,
+        quoteLadder: ctx.quoteLadder,
+        orderbook: ctx.telemetry,
+        guardrails: {
+          mustLiquidate: ctx.health < 1,
+          maxUnwindPct: 50,
+          minChunks: ctx.minChunks,
+          maxChunks: 8,
+        },
+        outputSchema: {
+          action: "HOLD | PARTIAL_UNWIND | CHUNKED_LIQUIDATION",
+          unwindPct: "0-50, only for PARTIAL_UNWIND",
+          chunkCount: "integer minChunks..maxChunks, only for CHUNKED_LIQUIDATION",
+          reasoning: "2 short sentences",
+        },
+      },
+      null,
+      2
+    );
+
+    let modelUsed = this.modelName();
+    let raw: { action?: string; unwindPct?: number; chunkCount?: number; reasoning?: string } = {};
+    try {
+      const text = await this.complete(prompt);
+      raw = JSON.parse(text.replace(/^```json\s*/i, "").replace(/```$/i, "").trim());
+    } catch (err) {
+      console.error("[ko-rema/defense-ai] LLM unavailable, fixed rules decide alone:", err);
+      modelUsed = "rules-only (AI unavailable)";
+    }
+    return clampDefenseDecision(raw, ctx, modelUsed);
+  }
+
+  private buildPrompt(ctx: StrategyContext, facts: string[]): string {
     const d = ctx.deterministic;
     const t = ctx.telemetry;
     return JSON.stringify(
       {
         role: "Ko-Rema Autonomous Hedera DeFi Risk & Strategy Agent",
         instruction:
-          "Synthesize live SaucerSwap V2 depth, V3 orderbook skew/spread/trade velocity, oracle-vs-exit divergence, and active book exposure. Choose a real risk strategy strictly WITHIN the deterministic safety envelope. You MAY tighten LTV or downsize further if orderbook skew is negative, spread is wide, or book concentration is high. Return ONLY valid JSON matching the outputSchema.",
+          "Read the live SaucerSwap quotes, V3 orderbook skew/spread/trade velocity, oracle-vs-exit gap and the open book. Choose a lending decision strictly WITHIN the deterministic safety envelope. You MAY tighten LTV or downsize further if orderbook skew is negative, spread is wide, or book concentration is high. Do not do arithmetic in your reasoning: only quote numbers that appear in facts, and only state comparisons that facts state. Return ONLY valid JSON matching the outputSchema.",
+        facts,
         liveTelemetry: {
           market: d.collateralSymbol,
           collateralAmount: d.collateralAmount,
@@ -200,9 +405,7 @@ export class StrategyAgent {
             "APPROVE | PROACTIVE_TIGHTEN_LTV | DOWNSIZE_APPROVE | PREEMPTIVE_PARTIAL_UNWIND | ROUTE_V2_V3_SPLIT | CIRCUIT_BREAKER_PAUSE | REJECT",
           proposedLtvBps: "integer <= maxSafeLtvBps",
           proposedApprovedUsdc: "number <= maxSafeLoanUsdc",
-          exitVenuePreference: "saucerswap_v2 | saucerswap_v3 | combined",
-          preemptiveUnwindPct: "0-100 (0 for new borrows unless pre-emptive unwind advised)",
-          reasoning: "2 concise sentences referencing the exact live numbers and orderbook signals",
+          reasoning: "2 short sentences; numbers only from facts",
         },
       },
       null,

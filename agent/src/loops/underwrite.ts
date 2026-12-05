@@ -45,7 +45,7 @@ export class UnderwritingLoop {
     collateralAmount: number,
     requestedUsdc: number
   ): Promise<ValuationDecision> {
-    const state = await this.marketData.loadMarketState(marketKey);
+    const state = await this.marketData.loadMarketState(marketKey, [collateralAmount]);
     const activeOpenDebtUsdc = await this.loanStore.fetchActiveDebtUsdc(marketKey);
 
     const deterministic = evaluateLoanRequest({
@@ -105,7 +105,7 @@ export class UnderwritingLoop {
     requestedUsdc: number;
   }): Promise<UnderwriteExecutionResult> {
     const contract = this.loanStore.requireWritableContract();
-    const state = await this.marketData.loadMarketState(params.marketKey);
+    const state = await this.marketData.loadMarketState(params.marketKey, [params.collateralAmount]);
     const decision = await this.quoteRequest(
       params.marketKey,
       params.collateralAmount,
@@ -133,6 +133,8 @@ export class UnderwritingLoop {
         requestedUsdc: decision.requestedUsdc,
         approvedUsdc: decision.approvedUsdc,
         oraclePriceUsd: decision.oraclePriceUsd,
+        oracleSource: state.oracleSource,
+        exitQuoteSource: state.v2RouteDescription,
         oracleValueUsdc: decision.oracleValueUsdc,
         exitQuoteUsdc: decision.exitQuote.bestExitUsdc,
         exitVenue: decision.exitQuote.venue,
@@ -148,6 +150,21 @@ export class UnderwritingLoop {
 
     // Anchor decision + live numbers to Hedera Consensus Service BEFORE calling LoanBook
     const hcsMessage = await this.hcs.publish(state.def.hcsTopicId, hcsRecord);
+    // One line per decision on the agent's own topic, so agent.ko-rema.eth has a readable track record.
+    if (this.config.agentHcsTopicId) {
+      await this.hcs
+        .publish(this.config.agentHcsTopicId, {
+          ...hcsRecord,
+          payload: {
+            action: decision.action,
+            approvedUsdc: decision.approvedUsdc,
+            requestedUsdc: decision.requestedUsdc,
+            reasonCode: decision.reasonCode,
+            marketRecord: hcsMessage.hcsRef,
+          },
+        })
+        .catch((err) => console.error("[ko-rema/loop1] Agent topic publish failed:", err));
+    }
 
     let onChainTxHash: string;
     let ensMarketTxHash: string | null = null;

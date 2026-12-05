@@ -3,12 +3,12 @@ import { MarketKey, MarketSnapshot } from "@ko-rema/shared";
 import { AgentConfig } from "../config/env.js";
 import { EnsV2Adapter } from "../adapters/ensv2.js";
 import { HcsPublisher } from "../adapters/hcs.js";
-import { MarketDataService } from "../adapters/marketData.js";
+import { LiveMarketState, MarketDataService } from "../adapters/marketData.js";
+import { clampDefenseDecision, DefenseDecision, StrategyAgent } from "../adapters/strategyAgent.js";
 import {
   computeExitHealthFactor,
   computeExitQuote,
   computeLiquidationCapacityUsdc,
-  planLiquidationChunks,
 } from "../math/valuation.js";
 import { LoanStore, OnChainLoan } from "./loanStore.js";
 
@@ -17,6 +17,7 @@ export interface DefenseCycleReport {
   marketsChecked: MarketSnapshot[];
   ensUpdates: Array<{ ensName: string; updatedKeys: string[]; txHash: string }>;
   warningsIssued: number[];
+  defenseDecisions: Array<{ loanId: number; decision: DefenseDecision }>;
   liquidationsExecuted: Array<{
     loanId: number;
     chunks: number;
@@ -24,6 +25,7 @@ export interface DefenseCycleReport {
     txHashes: string[];
   }>;
   circuitBreakersTripped: string[];
+  circuitBreakersReset: string[];
 }
 
 interface PublishedRiskBaseline {
@@ -33,11 +35,22 @@ interface PublishedRiskBaseline {
   capacityUsdc: number;
   loanbook: string;
   hcsTopic: string;
+  publishedAt: number;
 }
 
-const ENS_HAIRCUT_DEADBAND_BPS = 50; // 0.50%
-const ENS_LTV_DEADBAND_BPS = 100; // 1.00%
-const ENS_CAPACITY_DEADBAND_RATIO = 0.05; // 5%
+// ENS writes cost Sepolia gas and are mirrored nowhere else, so only real regime changes are published.
+const ENS_HAIRCUT_DEADBAND_BPS = 200; // 2%
+const ENS_LTV_DEADBAND_BPS = 300; // 3%
+const ENS_CAPACITY_DEADBAND_RATIO = 0.25; // 25%
+const ENS_MIN_INTERVAL_MS = 15 * 60_000; // at most one non-status update per market per 15 min
+
+/** Below this exit health the AI is asked what to do; below 1.0 liquidation is mandatory. */
+export const WARNING_HEALTH = 1.15;
+
+const MOCK_ROUTER_ABI = [
+  "function setRate(address tokenIn, uint256 usdcPerUnitE8, uint256 slippageBps)",
+  "function usdcPerUnitE8(address) view returns (uint256)",
+];
 
 function parsePercentToBps(raw: string): number {
   const n = Number(String(raw).replace(/[^0-9.\-]/g, ""));
@@ -50,19 +63,25 @@ function parseUsdNumber(raw: string): number {
 }
 
 /**
- * Loop 2 — Continuous Market Defense, Live ENSv2 Publishing & Chunked Liquidation.
+ * Loop 2: watches every market and every open loan.
+ * - Pauses a market when the oracle and the real sell price split, and resumes it when they agree again.
+ * - Publishes ENSv2 risk records on regime changes only.
+ * - For loans whose exit health drops into the warning band, asks the AI to HOLD, unwind part early,
+ *   or liquidate in N chunks, clamps that inside the guardrails, and executes it on LoanBook.
  */
 export class DefenseLoop {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
   private readonly ensBaselines = new Map<MarketKey, PublishedRiskBaseline>();
+  private readonly lastDefenseAt = new Map<number, number>();
 
   constructor(
     private readonly config: AgentConfig,
     private readonly marketData: MarketDataService,
     private readonly hcs: HcsPublisher,
     private readonly ens: EnsV2Adapter,
-    private readonly loanStore: LoanStore
+    private readonly loanStore: LoanStore,
+    private readonly strategyAgent?: StrategyAgent
   ) {}
 
   private shouldPublishEnsUpdate(
@@ -73,13 +92,11 @@ export class DefenseLoop {
     if (prev.status !== next.status) return true;
     if (prev.loanbook.toLowerCase() !== next.loanbook.toLowerCase()) return true;
     if (prev.hcsTopic !== next.hcsTopic) return true;
+    if (Date.now() - prev.publishedAt < ENS_MIN_INTERVAL_MS) return false;
     if (Math.abs(next.haircutBps - prev.haircutBps) >= ENS_HAIRCUT_DEADBAND_BPS) return true;
     if (Math.abs(next.maxLtvBps - prev.maxLtvBps) >= ENS_LTV_DEADBAND_BPS) return true;
     const denom = Math.max(prev.capacityUsdc, 1);
-    if (Math.abs(next.capacityUsdc - prev.capacityUsdc) / denom >= ENS_CAPACITY_DEADBAND_RATIO) {
-      return true;
-    }
-    return false;
+    return Math.abs(next.capacityUsdc - prev.capacityUsdc) / denom >= ENS_CAPACITY_DEADBAND_RATIO;
   }
 
   async runCycle(): Promise<DefenseCycleReport> {
@@ -88,18 +105,28 @@ export class DefenseLoop {
       marketsChecked: [],
       ensUpdates: [],
       warningsIssued: [],
+      defenseDecisions: [],
       liquidationsExecuted: [],
       circuitBreakersTripped: [],
+      circuitBreakersReset: [],
     };
 
     const marketKeys: MarketKey[] = ["hbarx", "hbar", "sauce"];
+    const limit = this.config.risk.maxDivergenceBps;
 
     for (const key of marketKeys) {
-      const state = await this.marketData.loadMarketState(key);
+      let state: LiveMarketState;
+      try {
+        state = await this.marketData.loadMarketState(key);
+      } catch (err) {
+        console.error(`[ko-rema/loop2] ${key} market data unavailable this cycle:`, err);
+        continue;
+      }
       report.marketsChecked.push(state.snapshot);
+      const writable = this.loanStore.isWritable();
 
-      // D5: Circuit breaker on spot oracle-vs-exit divergence spike
-      if (state.snapshot.spotDivergenceBps > this.config.risk.maxDivergenceBps && !state.paused) {
+      // Circuit breaker: oracle and real sell price split apart.
+      if (writable && state.snapshot.spotDivergenceBps > limit && !state.paused) {
         this.marketData.setPaused(key, true);
         state.snapshot.status = "paused";
         report.circuitBreakersTripped.push(state.def.symbol);
@@ -113,131 +140,64 @@ export class DefenseLoop {
           timestamp: new Date().toISOString(),
           payload: {
             oraclePriceUsd: state.snapshot.oraclePriceUsd,
+            oracleSource: state.oracleSource,
             exitPriceUsd: state.snapshot.exitPriceUsd,
             spotDivergenceBps: state.snapshot.spotDivergenceBps,
-            thresholdBps: this.config.risk.maxDivergenceBps,
+            thresholdBps: limit,
           },
-          rationale: `Circuit breaker tripped for ${state.def.symbol}: oracle-vs-exit spot divergence reached ${(state.snapshot.spotDivergenceBps / 100).toFixed(2)}% (limit ${(this.config.risk.maxDivergenceBps / 100).toFixed(2)}%). Market paused.`,
+          rationale: `Circuit breaker tripped for ${state.def.symbol}: oracle and real sell price differ by ${(state.snapshot.spotDivergenceBps / 100).toFixed(2)}% (limit ${(limit / 100).toFixed(2)}%). Market paused.`,
         });
-
-        const contract = this.loanStore.requireWritableContract();
-        const tx = await contract.pauseMarket(
-          state.def.tokenAddress,
-          `DIVERGENCE_${state.snapshot.spotDivergenceBps}_BPS`,
-          hcsMsg.hcsRef
-        );
+        const tx = await this.loanStore
+          .requireWritableContract()
+          .pauseMarket(state.def.tokenAddress, `DIVERGENCE_${state.snapshot.spotDivergenceBps}_BPS`, hcsMsg.hcsRef);
         await tx.wait();
       }
 
-      // D2: Publish updated ENSv2 risk records ONLY on meaningful regime shifts (deadband prevents gas/HCS spam)
+      // Reset: paused, no replay running, and the two prices agree again (well inside the limit).
+      if (
+        writable &&
+        state.paused &&
+        !state.oracleReplayActive &&
+        state.snapshot.spotDivergenceBps < limit / 2
+      ) {
+        const hcsMsg = await this.hcs.publish(state.def.hcsTopicId, {
+          protocol: "ko-rema",
+          version: "1.0",
+          eventType: "CIRCUIT_BREAKER_RESET",
+          market: state.def.symbol,
+          ensName: state.def.ensName,
+          timestamp: new Date().toISOString(),
+          payload: {
+            oraclePriceUsd: state.snapshot.oraclePriceUsd,
+            oracleSource: state.oracleSource,
+            exitPriceUsd: state.snapshot.exitPriceUsd,
+            spotDivergenceBps: state.snapshot.spotDivergenceBps,
+          },
+          rationale: `${state.def.symbol} oracle and real sell price agree again (gap ${(state.snapshot.spotDivergenceBps / 100).toFixed(2)}%). Market resumed.`,
+        });
+        const tx = await this.loanStore
+          .requireWritableContract()
+          .unpauseMarket(state.def.tokenAddress, "PRICES_AGREE_AGAIN", hcsMsg.hcsRef);
+        await tx.wait();
+        this.marketData.setPaused(key, false);
+        state.snapshot.status = "active";
+        report.circuitBreakersReset.push(state.def.symbol);
+      }
+
       if (this.ens.isWritable()) {
-        if (!this.ensBaselines.has(key)) {
-          try {
-            const onChain = await this.ens.readMarketRecords(state.def.ensName);
-            this.ensBaselines.set(key, {
-              status: onChain.status,
-              haircutBps: parsePercentToBps(onChain.haircut),
-              maxLtvBps: parsePercentToBps(onChain.maxLTV),
-              capacityUsdc: parseUsdNumber(onChain.capacity),
-              loanbook: onChain.loanbook,
-              hcsTopic: onChain.hcsTopic,
-            });
-          } catch {
-            // If first read fails, allow publish to establish baseline
-          }
-        }
-
-        const effectiveLtvBps = state.snapshot.status === "paused" ? 0 : state.snapshot.maxLtvBps;
-        const nextBaseline: PublishedRiskBaseline = {
-          status: state.snapshot.status,
-          haircutBps: state.snapshot.haircutBps,
-          maxLtvBps: effectiveLtvBps,
-          capacityUsdc: Math.round(state.snapshot.liquidationCapacityUsdc),
-          loanbook: this.config.loanBookAddress,
-          hcsTopic: state.def.hcsTopicId,
-        };
-
-        if (this.shouldPublishEnsUpdate(this.ensBaselines.get(key), nextBaseline)) {
-          const ensRes = await this.ens.publishMarketRecords({
-            ensName: state.def.ensName,
-            loanbook: nextBaseline.loanbook,
-            hcsTopic: nextBaseline.hcsTopic,
-            haircut: `${(nextBaseline.haircutBps / 100).toFixed(2)}%`,
-            maxLTV:
-              nextBaseline.status === "paused"
-                ? "0%"
-                : `${(nextBaseline.maxLtvBps / 100).toFixed(1)}%`,
-            capacity: `$${nextBaseline.capacityUsdc.toLocaleString("en-US")}`,
-            status: state.snapshot.status,
-          });
-
-          this.ensBaselines.set(key, nextBaseline);
-
-          if (ensRes) {
-            report.ensUpdates.push({
-              ensName: ensRes.ensName,
-              updatedKeys: ensRes.updatedKeys,
-              txHash: ensRes.txHash,
-            });
-            await this.hcs.publish(state.def.hcsTopicId, {
-              protocol: "ko-rema",
-              version: "1.0",
-              eventType: "ENS_RECORD_UPDATED",
-              market: state.def.symbol,
-              ensName: state.def.ensName,
-              timestamp: new Date().toISOString(),
-              payload: {
-                updatedKeys: ensRes.updatedKeys,
-                records: ensRes.records,
-                txHash: ensRes.txHash,
-              },
-              rationale: `Published live ENSv2 risk records to ${state.def.ensName} (${ensRes.updatedKeys.join(", ")}): haircut=${ensRes.records.haircut}, maxLTV=${ensRes.records.maxLTV}, capacity=${ensRes.records.capacity}, status=${ensRes.records.status}.`,
-            });
-          }
-        }
+        await this.maybePublishEns(key, state, report).catch((err) =>
+          console.error(`[ko-rema/loop2] ENS publish failed for ${key}:`, err)
+        );
       }
     }
 
-    // D1 / D3 / D4: Reprice active on-chain positions & liquidate underwater loans in chunks
     if (this.loanStore.isWritable()) {
       const activeLoans = await this.loanStore.fetchActiveLoans();
       for (const loan of activeLoans) {
-        const state = await this.marketData.loadMarketState(loan.marketKey);
-        const exitQuote = computeExitQuote(
-          state.quoteV2AtSize,
-          state.v3Bids,
-          loan.collateralAmount,
-          state.v2RouteDescription
-        );
-        const health = computeExitHealthFactor(
-          exitQuote.bestExitUsdc,
-          loan.totalDebtUsdc,
-          state.def.liquidationThresholdBps
-        );
-
-        if (health < 1.0) {
-          report.warningsIssued.push(loan.loanId);
-
-          await this.hcs.publish(state.def.hcsTopicId, {
-            protocol: "ko-rema",
-            version: "1.0",
-            eventType: "HEALTH_WARNING",
-            market: state.def.symbol,
-            ensName: state.def.ensName,
-            timestamp: new Date().toISOString(),
-            loanId: loan.loanId,
-            borrower: loan.borrower,
-            payload: {
-              exitHealthFactor: health,
-              exitValueUsdc: exitQuote.bestExitUsdc,
-              totalDebtUsdc: loan.totalDebtUsdc,
-              collateralAmount: loan.collateralAmount,
-            },
-            rationale: `Loan #${loan.loanId} exit-based health dropped to ${health.toFixed(3)} (< 1.000). Real SaucerSwap exit value $${exitQuote.bestExitUsdc.toFixed(2)} vs $${loan.totalDebtUsdc.toFixed(2)} debt — executing chunked liquidation.`,
-          });
-
-          const liq = await this.executeChunkedLiquidation(loan, state);
-          report.liquidationsExecuted.push(liq);
+        try {
+          await this.defendLoan(loan, report);
+        } catch (err) {
+          console.error(`[ko-rema/loop2] Defense failed for loan #${loan.loanId}:`, err);
         }
       }
     }
@@ -245,38 +205,226 @@ export class DefenseLoop {
     return report;
   }
 
-  private async executeChunkedLiquidation(
-    loan: OnChainLoan,
-    state: Awaited<ReturnType<MarketDataService["loadMarketState"]>>
-  ) {
-    const contract = this.loanStore.requireWritableContract();
+  private async maybePublishEns(
+    key: MarketKey,
+    state: LiveMarketState,
+    report: DefenseCycleReport
+  ): Promise<void> {
+    if (!this.ensBaselines.has(key)) {
+      try {
+        const onChain = await this.ens.readMarketRecords(state.def.ensName);
+        this.ensBaselines.set(key, {
+          status: onChain.status,
+          haircutBps: parsePercentToBps(onChain.haircut),
+          maxLtvBps: parsePercentToBps(onChain.maxLTV),
+          capacityUsdc: parseUsdNumber(onChain.capacity),
+          loanbook: onChain.loanbook,
+          hcsTopic: onChain.hcsTopic,
+          publishedAt: Date.now(),
+        });
+      } catch {
+        // No baseline yet: the first publish establishes it.
+      }
+    }
+
+    const next: PublishedRiskBaseline = {
+      status: state.snapshot.status,
+      haircutBps: state.snapshot.haircutBps,
+      maxLtvBps: state.snapshot.status === "paused" ? 0 : state.snapshot.maxLtvBps,
+      capacityUsdc: Math.round(state.snapshot.liquidationCapacityUsdc),
+      loanbook: this.config.loanBookAddress,
+      hcsTopic: state.def.hcsTopicId,
+      publishedAt: Date.now(),
+    };
+    const prev = this.ensBaselines.get(key);
+    if (!this.shouldPublishEnsUpdate(prev, next)) return;
+
+    const ensRes = await this.ens.publishMarketRecords({
+      ensName: state.def.ensName,
+      loanbook: next.loanbook,
+      hcsTopic: next.hcsTopic,
+      haircut: `${(next.haircutBps / 100).toFixed(2)}%`,
+      maxLTV: next.status === "paused" ? "0%" : `${(next.maxLtvBps / 100).toFixed(1)}%`,
+      capacity: `$${next.capacityUsdc.toLocaleString("en-US")}`,
+      status: next.status as MarketSnapshot["status"],
+    });
+    this.ensBaselines.set(key, next);
+    if (!ensRes) return;
+
+    report.ensUpdates.push({
+      ensName: ensRes.ensName,
+      updatedKeys: ensRes.updatedKeys,
+      txHash: ensRes.txHash,
+    });
+
+    // HCS gets an entry only when the market's status changes; routine risk refreshes live on ENS alone.
+    if (!prev || prev.status !== next.status) {
+      await this.hcs.publish(state.def.hcsTopicId, {
+        protocol: "ko-rema",
+        version: "1.0",
+        eventType: "ENS_RECORD_UPDATED",
+        market: state.def.symbol,
+        ensName: state.def.ensName,
+        timestamp: new Date().toISOString(),
+        payload: { updatedKeys: ensRes.updatedKeys, records: ensRes.records, txHash: ensRes.txHash },
+        rationale: `${state.def.ensName} status is now ${ensRes.records.status} (haircut ${ensRes.records.haircut}, max LTV ${ensRes.records.maxLTV}).`,
+      });
+    }
+  }
+
+  private async defendLoan(loan: OnChainLoan, report: DefenseCycleReport): Promise<void> {
+    const state = await this.marketData.loadMarketState(loan.marketKey, [loan.collateralAmount]);
+    const exitQuote = computeExitQuote(
+      state.quoteV2AtSize,
+      state.v3Bids,
+      loan.collateralAmount,
+      state.v2RouteDescription
+    );
+    const health = computeExitHealthFactor(
+      exitQuote.bestExitUsdc,
+      loan.totalDebtUsdc,
+      state.def.liquidationThresholdBps
+    );
+    if (health >= WARNING_HEALTH) return;
+
+    // Do not re-ask the model about the same healthy-ish loan every cycle.
+    const last = this.lastDefenseAt.get(loan.loanId) ?? 0;
+    if (health >= 1 && Date.now() - last < 10 * 60_000) return;
+    this.lastDefenseAt.set(loan.loanId, Date.now());
+
+    report.warningsIssued.push(loan.loanId);
     const cap = computeLiquidationCapacityUsdc(
       state.quoteV2AtSize,
       state.v3Bids,
       this.config.risk.maxSlippageBps,
       loan.collateralAmount
     );
+    const maxChunkTokens = Math.max(cap.maxCollateralTokens, loan.collateralAmount * 0.125);
+    const minChunks = Math.min(8, Math.max(1, Math.ceil(loan.collateralAmount / maxChunkTokens)));
 
-    const maxSingleChunk = Math.max(cap.maxCollateralTokens, loan.collateralAmount * 0.25);
-    const chunks = planLiquidationChunks(loan.collateralAmount, maxSingleChunk);
+    const facts = [
+      `Loan #${loan.loanId}: ${loan.collateralAmount} ${state.def.symbol} collateral, debt $${loan.totalDebtUsdc.toFixed(2)}.`,
+      `Real SaucerSwap sell value for all collateral now: $${exitQuote.bestExitUsdc.toFixed(2)}.`,
+      `Exit health ${health.toFixed(3)} (warning below ${WARNING_HEALTH.toFixed(2)}, liquidation below 1.000).`,
+      `Largest single sale inside the ${(this.config.risk.maxSlippageBps / 100).toFixed(1)}% slippage cap: ${cap.maxCollateralTokens} ${state.def.symbol}.`,
+    ];
 
-    let remainingCollateral = loan.collateralAmount;
-    let totalSold = 0;
+    const ctx = {
+      loanId: loan.loanId,
+      symbol: state.def.symbol,
+      health,
+      warningHealth: WARNING_HEALTH,
+      collateralAmount: loan.collateralAmount,
+      debtUsdc: loan.totalDebtUsdc,
+      exitValueUsdc: exitQuote.bestExitUsdc,
+      minChunks,
+      facts,
+      quoteLadder: state.quoteSamples.map((s) => ({ size: s.size, usdcOut: s.usdcOut })),
+      telemetry: state.v3Telemetry,
+    };
+    const decision = this.strategyAgent
+      ? await this.strategyAgent.decideDefense(ctx)
+      : clampDefenseDecision({}, ctx, "rules-only");
+    report.defenseDecisions.push({ loanId: loan.loanId, decision });
+
+    const decisionMsg = await this.hcs.publish(state.def.hcsTopicId, {
+      protocol: "ko-rema",
+      version: "1.0",
+      eventType: health < 1 ? "HEALTH_WARNING" : "DEFENSE_DECISION",
+      market: state.def.symbol,
+      ensName: state.def.ensName,
+      timestamp: new Date().toISOString(),
+      loanId: loan.loanId,
+      borrower: loan.borrower,
+      payload: {
+        exitHealthFactor: health,
+        exitValueUsdc: exitQuote.bestExitUsdc,
+        totalDebtUsdc: loan.totalDebtUsdc,
+        action: decision.action,
+        sellTokens: decision.sellTokens,
+        chunkCount: decision.chunkCount,
+        model: decision.modelUsed,
+        clampedByGuardrail: decision.clampedByGuardrail,
+        guardrailNote: decision.guardrailNote,
+      },
+      rationale: decision.reasoning,
+    });
+    if (this.config.agentHcsTopicId) {
+      await this.hcs
+        .publish(this.config.agentHcsTopicId, {
+          protocol: "ko-rema",
+          version: "1.0",
+          eventType: "DEFENSE_DECISION",
+          market: state.def.symbol,
+          ensName: this.config.agentEnsName,
+          timestamp: new Date().toISOString(),
+          loanId: loan.loanId,
+          payload: { action: decision.action, chunkCount: decision.chunkCount, marketRecord: decisionMsg.hcsRef },
+          rationale: decision.reasoning,
+        })
+        .catch(() => undefined);
+    }
+
+    if (decision.action === "HOLD" || decision.sellTokens <= 0) return;
+    const liq = await this.executeChunkedSale(loan, state, decision.sellTokens, decision.chunkCount);
+    report.liquidationsExecuted.push(liq);
+  }
+
+  /**
+   * On testnet the LoanBook sells through a stand-in router (our collateral tokens are testnet
+   * mocks with no SaucerSwap pool). Before each chunk the router's fill price is set to the real
+   * mainnet QuoterV2 price for that exact chunk, so the testnet fill matches what SaucerSwap would pay.
+   */
+  private async syncTestnetRouterToQuote(
+    state: LiveMarketState,
+    chunkTokens: number,
+    chunkUsdc: number
+  ): Promise<void> {
+    if (this.config.hederaNetwork !== "testnet" || chunkTokens <= 0) return;
+    const contract = this.loanStore.requireWritableContract();
+    const routerAddr: string = await contract.swapRouter();
+    const runner = contract.runner as ethers.Signer;
+    const router = new ethers.Contract(routerAddr, MOCK_ROUTER_ABI, runner);
+    try {
+      await router.usdcPerUnitE8(state.def.tokenAddress);
+    } catch {
+      return; // a real router: nothing to sync
+    }
+    const pricePerToken = chunkUsdc / chunkTokens;
+    const usdcPerUnitE8 = BigInt(
+      Math.floor(pricePerToken * 1e6 * Math.pow(10, 8 - state.def.decimals))
+    );
+    if (usdcPerUnitE8 <= 0n) return;
+    await (await router.setRate(state.def.tokenAddress, usdcPerUnitE8, 0)).wait();
+  }
+
+  private async executeChunkedSale(
+    loan: OnChainLoan,
+    state: LiveMarketState,
+    totalTokens: number,
+    chunkCount: number
+  ) {
+    const contract = this.loanStore.requireWritableContract();
+    const n = Math.max(1, chunkCount);
+    const base = Math.floor((totalTokens / n) * 10_000) / 10_000;
+    const chunks = Array.from({ length: n }, (_, i) =>
+      i === n - 1 ? Math.round((totalTokens - base * (n - 1)) * 10_000) / 10_000 : base
+    );
+
+    let remaining = loan.collateralAmount;
+    let sold = 0;
     const txHashes: string[] = [];
 
     for (let i = 0; i < chunks.length; i++) {
-      if (remainingCollateral <= 0) break;
-      const sellSize = Math.min(chunks[i], remainingCollateral);
-      const quote = computeExitQuote(
-        state.quoteV2AtSize,
-        state.v3Bids,
-        sellSize,
-        state.v2RouteDescription
-      );
-      const minOutUsdc = Math.max(
-        0.01,
-        quote.bestExitUsdc * (1 - this.config.risk.maxSlippageBps / 10_000)
-      );
+      const sellSize = Math.min(chunks[i], remaining);
+      if (sellSize <= 0) break;
+      // Fresh real quote for this exact chunk.
+      const fresh = await this.marketData.loadMarketState(loan.marketKey, [sellSize]);
+      const quote = computeExitQuote(fresh.quoteV2AtSize, fresh.v3Bids, sellSize, fresh.v2RouteDescription);
+      const v2Out = fresh.quoteV2AtSize(sellSize);
+      const minOutUsdc = Math.max(0.01, v2Out * (1 - this.config.risk.maxSlippageBps / 10_000));
+
+      await this.syncTestnetRouterToQuote(fresh, sellSize, v2Out);
 
       const hcsMsg = await this.hcs.publish(state.def.hcsTopicId, {
         protocol: "ko-rema",
@@ -291,31 +439,22 @@ export class DefenseLoop {
           chunkIndex: i + 1,
           totalPlannedChunks: chunks.length,
           collateralChunk: sellSize,
-          expectedUsdcOut: quote.bestExitUsdc,
+          quotedUsdcOut: Math.round(v2Out * 100) / 100,
+          bestVenueUsdcOut: quote.bestExitUsdc,
           minUsdcOut: Math.round(minOutUsdc * 100) / 100,
+          quoteRoute: fresh.v2RouteDescription,
         },
-        rationale: `Liquidating chunk ${i + 1}/${chunks.length} (${sellSize.toFixed(2)} ${state.def.symbol}) on SaucerSwap V2 within ${(this.config.risk.maxSlippageBps / 100).toFixed(1)}% slippage cap.`,
+        rationale: `Selling chunk ${i + 1}/${chunks.length} (${sellSize} ${state.def.symbol}) at the live SaucerSwap quote $${v2Out.toFixed(2)}, minimum $${minOutUsdc.toFixed(2)}.`,
       });
 
-      const chunkRaw = ethers.parseUnits(
-        sellSize.toFixed(Math.min(state.def.decimals, 6)),
-        state.def.decimals
-      );
+      const chunkRaw = ethers.parseUnits(sellSize.toFixed(Math.min(state.def.decimals, 6)), state.def.decimals);
       const minOutRaw = ethers.parseUnits(minOutUsdc.toFixed(6), 6);
-      const tx = await contract.liquidateChunk(
-        loan.loanId,
-        chunkRaw,
-        minOutRaw,
-        state.v2SwapPathHex,
-        hcsMsg.hcsRef
-      );
+      const tx = await contract.liquidateChunk(loan.loanId, chunkRaw, minOutRaw, state.v2SwapPathHex, hcsMsg.hcsRef);
       const rc = await tx.wait();
       txHashes.push(rc?.hash ?? tx.hash);
 
-      remainingCollateral = Math.max(0, remainingCollateral - sellSize);
-      totalSold += sellSize;
-
-      // Check if loan closed on-chain before submitting next chunk
+      remaining = Math.max(0, remaining - sellSize);
+      sold += sellSize;
       const updated = await contract.getLoan(loan.loanId);
       if (Number(updated.status) !== 2) break;
     }
@@ -323,7 +462,7 @@ export class DefenseLoop {
     return {
       loanId: loan.loanId,
       chunks: txHashes.length,
-      collateralSold: Math.round(totalSold * 100) / 100,
+      collateralSold: Math.round(sold * 10_000) / 10_000,
       txHashes,
     };
   }
