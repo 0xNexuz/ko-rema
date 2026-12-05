@@ -11,6 +11,7 @@ import {
   computeLiquidationCapacityUsdc,
 } from "../math/valuation.js";
 import { LoanStore, OnChainLoan } from "./loanStore.js";
+import { assessDefense, HoldPolicy, WARNING_HEALTH } from "./defenseContext.js";
 import { replaySetupInProgress } from "../api/demoActions.js";
 
 export interface DefenseCycleReport {
@@ -45,8 +46,7 @@ const ENS_LTV_DEADBAND_BPS = 300; // 3%
 const ENS_CAPACITY_DEADBAND_RATIO = 0.25; // 25%
 const ENS_MIN_INTERVAL_MS = 15 * 60_000; // at most one non-status update per market per 15 min
 
-/** Below this exit health the AI is asked what to do; below 1.0 liquidation is mandatory. */
-export const WARNING_HEALTH = 1.15;
+export { WARNING_HEALTH };
 
 const MOCK_ROUTER_ABI = [
   "function setRate(address tokenIn, uint256 usdcPerUnitE8, uint256 slippageBps)",
@@ -75,6 +75,8 @@ export class DefenseLoop {
   private running = false;
   private readonly ensBaselines = new Map<MarketKey, PublishedRiskBaseline>();
   private readonly lastDefenseAt = new Map<number, number>();
+  private readonly holdStartedAt = new Map<number, number>();
+  private policyOverrides: Partial<{ maxHoldMinutes: number; holdMinCexHealth: number; maxDivergenceBps: number }> = {};
 
   constructor(
     private readonly config: AgentConfig,
@@ -278,57 +280,38 @@ export class DefenseLoop {
     }
   }
 
+  holdPolicy(): HoldPolicy {
+    return {
+      maxHoldMinutes: this.policyOverrides.maxHoldMinutes ?? 30,
+      holdMinCexHealth: this.policyOverrides.holdMinCexHealth ?? 1.05,
+      minPoolDiscountBps: this.policyOverrides.maxDivergenceBps ?? this.config.risk.maxDivergenceBps,
+      maxSlippageBps: this.config.risk.maxSlippageBps,
+    };
+  }
+
+  /** Values read from the ENS rulebook (policy.ko-rema.eth) override the env defaults. */
+  setPolicyOverrides(p: Partial<{ maxHoldMinutes: number; holdMinCexHealth: number; maxDivergenceBps: number }>) {
+    this.policyOverrides = { ...this.policyOverrides, ...p };
+  }
+
   private async defendLoan(loan: OnChainLoan, report: DefenseCycleReport): Promise<void> {
     const state = await this.marketData.loadMarketState(loan.marketKey, [loan.collateralAmount]);
-    const exitQuote = computeExitQuote(
-      state.quoteV2AtSize,
-      state.v3Bids,
-      loan.collateralAmount,
-      state.v2RouteDescription
-    );
-    const health = computeExitHealthFactor(
-      exitQuote.bestExitUsdc,
-      loan.totalDebtUsdc,
-      state.def.liquidationThresholdBps
-    );
-    if (health >= WARNING_HEALTH) return;
+    const { health, ctx } = assessDefense(state, loan, this.holdPolicy(), this.holdStartedAt.get(loan.loanId));
+    if (health >= WARNING_HEALTH) {
+      this.holdStartedAt.delete(loan.loanId);
+      return;
+    }
 
-    // Do not re-ask the model about the same healthy-ish loan every cycle.
+    // Do not re-ask the model about the same loan every cycle while it is above 1.
     const last = this.lastDefenseAt.get(loan.loanId) ?? 0;
     if (health >= 1 && Date.now() - last < 10 * 60_000) return;
+    // While holding through a suspected dump, re-check every 3 minutes.
+    if (health < 1 && this.holdStartedAt.has(loan.loanId) && Date.now() - last < 3 * 60_000) return;
     this.lastDefenseAt.set(loan.loanId, Date.now());
 
     report.warningsIssued.push(loan.loanId);
-    const cap = computeLiquidationCapacityUsdc(
-      state.quoteV2AtSize,
-      state.v3Bids,
-      this.config.risk.maxSlippageBps,
-      loan.collateralAmount
-    );
-    // No chunk may be bigger than what sells inside the slippage cap, however many chunks that takes.
-    const maxChunkTokens = Math.max(cap.maxCollateralTokens, 1e-6);
-    const minChunks = Math.max(1, Math.ceil(loan.collateralAmount / maxChunkTokens));
+    const exitQuote = { bestExitUsdc: ctx.exitValueUsdc };
 
-    const facts = [
-      `Loan #${loan.loanId}: ${loan.collateralAmount} ${state.def.symbol} collateral, debt $${loan.totalDebtUsdc.toFixed(2)}.`,
-      `Real SaucerSwap sell value for all collateral now: $${exitQuote.bestExitUsdc.toFixed(2)}.`,
-      `Exit health ${health.toFixed(3)} (warning below ${WARNING_HEALTH.toFixed(2)}, liquidation below 1.000).`,
-      `Largest single sale inside the ${(this.config.risk.maxSlippageBps / 100).toFixed(1)}% slippage cap: ${cap.maxCollateralTokens} ${state.def.symbol}.`,
-    ];
-
-    const ctx = {
-      loanId: loan.loanId,
-      symbol: state.def.symbol,
-      health,
-      warningHealth: WARNING_HEALTH,
-      collateralAmount: loan.collateralAmount,
-      debtUsdc: loan.totalDebtUsdc,
-      exitValueUsdc: exitQuote.bestExitUsdc,
-      minChunks,
-      facts,
-      quoteLadder: state.quoteSamples.map((s) => ({ size: s.size, usdcOut: s.usdcOut })),
-      telemetry: state.v3Telemetry,
-    };
     const decision = this.strategyAgent
       ? await this.strategyAgent.decideDefense(ctx)
       : clampDefenseDecision({}, ctx, "rules-only");
@@ -337,7 +320,7 @@ export class DefenseLoop {
     const decisionMsg = await this.hcs.publish(state.def.hcsTopicId, {
       protocol: "ko-rema",
       version: "1.0",
-      eventType: health < 1 ? "HEALTH_WARNING" : "DEFENSE_DECISION",
+      eventType: "DEFENSE_DECISION",
       market: state.def.symbol,
       ensName: state.def.ensName,
       timestamp: new Date().toISOString(),
@@ -345,6 +328,9 @@ export class DefenseLoop {
       borrower: loan.borrower,
       payload: {
         exitHealthFactor: health,
+        exchangeHealthFactor: ctx.cexHealth,
+        poolBelowExchangeBps: ctx.poolDiscountBps,
+        holdAllowed: ctx.holdAllowed,
         exitValueUsdc: exitQuote.bestExitUsdc,
         totalDebtUsdc: loan.totalDebtUsdc,
         action: decision.action,
@@ -372,7 +358,11 @@ export class DefenseLoop {
         .catch(() => undefined);
     }
 
-    if (decision.action === "HOLD" || decision.sellTokens <= 0) return;
+    if (decision.action === "HOLD" || decision.sellTokens <= 0) {
+      if (health < 1 && !this.holdStartedAt.has(loan.loanId)) this.holdStartedAt.set(loan.loanId, Date.now());
+      return;
+    }
+    this.holdStartedAt.delete(loan.loanId);
     const liq = await this.executeChunkedSale(loan, state, decision.sellTokens, decision.chunkCount);
     report.liquidationsExecuted.push(liq);
   }

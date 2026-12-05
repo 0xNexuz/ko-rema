@@ -131,6 +131,11 @@ export function buildUnderwriteFacts(d: ValuationDecision): string[] {
     `Max LTV after the exit penalty: ${pct(d.effectiveLtvBps)}. Liquidation capacity within slippage cap: ${usd(d.liquidationCapacityUsdc)}.`,
     `Largest safe loan: ${usd(d.maxLoanUsdc)} (${d.reasonCode}).`,
   ];
+  if (typeof d.attackCostUsdc === "number" && d.attackCostDetail) {
+    facts.push(
+      `Faking this collateral's price up ${d.attackCostDetail.targetRisePct}% (the point where a loan pays more than the collateral is worth) would cost ${d.attackCostDetail.isLowerBound ? "at least " : ""}${usd(d.attackCostUsdc)} across ${d.attackCostDetail.venues.map((v) => v.venue).join(", ")}.`
+    );
+  }
   if (d.manipulationFlagged) {
     facts.push(
       `Oracle and live sell price differ by ${pct(d.spotDivergenceBps)}, above the manipulation limit. The market must pause.`
@@ -194,6 +199,13 @@ export interface DefenseContext {
   facts: string[];
   quoteLadder: Array<{ size: number; usdcOut: number }>;
   telemetry: OrderbookTelemetry;
+  /** Health at the independent exchange price. */
+  cexHealth?: number;
+  /** How far the pool sits below the exchange price. */
+  poolDiscountBps?: number;
+  /** True only when the pool looks manipulated, the exchange health is safe, and the hold time is not used up. */
+  holdAllowed?: boolean;
+  holdReason?: string;
 }
 
 export interface DefenseDecision {
@@ -220,8 +232,16 @@ export function clampDefenseDecision(
     else notes.push("Model returned no valid action; fixed rules decided");
   }
   if (ctx.health < 1 && action !== "CHUNKED_LIQUIDATION") {
-    notes.push(`Health ${ctx.health.toFixed(3)} is below 1.000, liquidation is mandatory`);
-    action = "CHUNKED_LIQUIDATION";
+    if (action === "HOLD" && ctx.holdAllowed) {
+      // The one place the agent may overrule the liquidation rule: a suspected manufactured dump,
+      // with the loan still safe at the exchange price, inside the policy's hold time.
+      notes.push(`Held below 1.000 on purpose: ${ctx.holdReason ?? "pool looks manipulated"}`);
+    } else {
+      notes.push(
+        `Health ${ctx.health.toFixed(3)} is below 1.000, liquidation is mandatory${ctx.holdReason ? ` (${ctx.holdReason})` : ""}`
+      );
+      action = "CHUNKED_LIQUIDATION";
+    }
   }
 
   let chunkCount = Math.round(Number(raw.chunkCount) || ctx.minChunks);
@@ -264,7 +284,7 @@ export function clampDefenseDecision(
       (raw.reasoning ?? "").trim() ||
       `Loan #${ctx.loanId} exit health ${ctx.health.toFixed(3)} against a warning level of ${ctx.warningHealth.toFixed(2)}.`,
     modelUsed,
-    clampedByGuardrail: notes.length > 0,
+    clampedByGuardrail: notes.some((n) => !n.startsWith("Held below")),
     guardrailNote: notes.length > 0 ? notes.join("; ") : undefined,
   };
 }
@@ -340,12 +360,13 @@ export class StrategyAgent {
       {
         role: "Ko-Rema defense agent on Hedera",
         instruction:
-          "An open loan's exit-based health is low. Decide what to do now. Health = (real SaucerSwap sell value x liquidation threshold) / debt. Below 1.0 the loan must be liquidated; you choose how many chunks (more chunks = less price impact but more time exposed). Between 1.0 and the warning level you may HOLD or sell part of the collateral early (PARTIAL_UNWIND, up to 50%) to repay debt before it gets worse. Use the orderbook skew, spread, trade velocity and the quote ladder. Return ONLY JSON matching outputSchema. In reasoning, only use numbers from facts.",
+          "An open loan's exit-based health is low. Decide what to do now. Health = (real SaucerSwap sell value x liquidation threshold) / debt. Below 1.0 the loan is liquidated by default; you choose how many chunks (more chunks = less price impact but more time exposed). The ONE exception: if facts say holding is allowed, the pool has probably been dumped on purpose to force liquidations, and you may HOLD instead of selling into it. Decide whether the evidence supports that. Between 1.0 and the warning level you may HOLD or sell part of the collateral early (PARTIAL_UNWIND, up to 50%) to repay debt before it gets worse. Use the orderbook skew, spread, trade velocity and the quote ladder. Return ONLY JSON matching outputSchema. In reasoning, only use numbers from facts.",
         facts: ctx.facts,
         quoteLadder: ctx.quoteLadder,
         orderbook: ctx.telemetry,
         guardrails: {
-          mustLiquidate: ctx.health < 1,
+          mustLiquidate: ctx.health < 1 && !ctx.holdAllowed,
+          holdAllowed: Boolean(ctx.holdAllowed),
           maxUnwindPct: 50,
           minChunks: ctx.minChunks,
           maxChunks: Math.max(8, ctx.minChunks),
