@@ -6,9 +6,11 @@ import { MarketDataService } from "./adapters/marketData.js";
 import { MirrorNodeAdapter } from "./adapters/mirrorNode.js";
 import { OracleAdapter } from "./adapters/oracle.js";
 import { SaucerSwapV2Adapter } from "./adapters/saucerswapV2.js";
+import { AttackCostService } from "./adapters/attackCost.js";
 import { SaucerSwapV3Adapter } from "./adapters/saucerswapV3.js";
 import { StrategyAgent } from "./adapters/strategyAgent.js";
 import { createApiServer } from "./api/server.js";
+import { ScenarioLab } from "./scenarios/scenarioLab.js";
 import { DefenseLoop } from "./loops/defense.js";
 import { LoanStore } from "./loops/loanStore.js";
 import { UnderwritingLoop } from "./loops/underwrite.js";
@@ -44,7 +46,8 @@ async function main() {
   });
   const strategyAgent = new StrategyAgent(config);
   const loanStore = new LoanStore(config);
-  const marketData = new MarketDataService(config, v2, v3, oracle, loanStore);
+  const attackCost = new AttackCostService(v2);
+  const marketData = new MarketDataService(config, v2, v3, oracle, loanStore, attackCost);
 
   const underwriteLoop = new UnderwritingLoop(
     config,
@@ -59,6 +62,13 @@ async function main() {
   underwriteLoop.start();
   defenseLoop.start();
 
+  const scenarioLab = new ScenarioLab(config, marketData, strategyAgent, hcs, () => defenseLoop.holdPolicy());
+
+  // Warm the market caches (quotes, attack cost) so the first visitor does not wait.
+  for (const k of ["hbarx", "hbar", "sauce"] as const) {
+    marketData.loadMarketState(k).catch((err) => console.error(`[ko-rema] warmup ${k} failed:`, err));
+  }
+
   const app = createApiServer({
     config,
     marketData,
@@ -68,6 +78,7 @@ async function main() {
     strategyAgent,
     loanStore,
     underwriteLoop,
+    scenarioLab,
   });
 
   app.listen(config.apiPort, () => {

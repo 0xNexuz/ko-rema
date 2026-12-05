@@ -11,6 +11,7 @@ import { computeExitQuote } from "../math/valuation.js";
 import { LoanStore } from "../loops/loanStore.js";
 import { UnderwritingLoop } from "../loops/underwrite.js";
 import { DemoActions, UserFacingError } from "./demoActions.js";
+import { ScenarioKind, ScenarioLab, SCENARIOS } from "../scenarios/scenarioLab.js";
 
 /** Logs the real error and sends the user one plain sentence (never a stack trace or raw code). */
 function sendError(res: express.Response, err: unknown, plain: string, status = 503) {
@@ -36,6 +37,7 @@ export function createApiServer(deps: {
   strategyAgent: StrategyAgent;
   loanStore: LoanStore;
   underwriteLoop: UnderwritingLoop;
+  scenarioLab?: ScenarioLab;
 }) {
   const app = express();
   app.use(cors());
@@ -263,6 +265,25 @@ export function createApiServer(deps: {
       });
     } catch (err) {
       sendError(res, err, "ENS records couldn't be read right now. Please try again shortly.");
+    }
+  });
+
+  app.get("/api/scenarios", (_req, res) => {
+    res.json({
+      scenarios: Object.entries(SCENARIOS).map(([kind, s]) => ({ kind, title: s.title, story: s.story, market: s.market })),
+    });
+  });
+
+  app.post("/api/scenario", async (req, res) => {
+    try {
+      const kind = String(req.body?.kind ?? "") as ScenarioKind;
+      if (!deps.scenarioLab || !(kind in SCENARIOS)) {
+        res.status(400).json({ error: "Pick one of the scenarios listed on the page." });
+        return;
+      }
+      res.json({ result: await deps.scenarioLab.run(kind) });
+    } catch (err) {
+      sendError(res, err, "The scenario couldn't run right now. Please try again in a few seconds.");
     }
   });
 
