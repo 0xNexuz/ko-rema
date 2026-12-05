@@ -305,8 +305,9 @@ export class DefenseLoop {
       this.config.risk.maxSlippageBps,
       loan.collateralAmount
     );
-    const maxChunkTokens = Math.max(cap.maxCollateralTokens, loan.collateralAmount * 0.125);
-    const minChunks = Math.min(8, Math.max(1, Math.ceil(loan.collateralAmount / maxChunkTokens)));
+    // No chunk may be bigger than what sells inside the slippage cap, however many chunks that takes.
+    const maxChunkTokens = Math.max(cap.maxCollateralTokens, 1e-6);
+    const minChunks = Math.max(1, Math.ceil(loan.collateralAmount / maxChunkTokens));
 
     const facts = [
       `Loan #${loan.loanId}: ${loan.collateralAmount} ${state.def.symbol} collateral, debt $${loan.totalDebtUsdc.toFixed(2)}.`,

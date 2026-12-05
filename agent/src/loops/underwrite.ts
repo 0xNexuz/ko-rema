@@ -63,6 +63,7 @@ export class UnderwritingLoop {
       quoteV2AtSize: state.quoteV2AtSize,
       v3Bids: state.v3Bids,
       v2RouteDescription: state.v2RouteDescription,
+      marketOpenDebtUsdc: activeOpenDebtUsdc,
     });
 
     const strategy = await this.strategyAgent.decideStrategy({

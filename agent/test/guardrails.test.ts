@@ -127,3 +127,79 @@ describe("defense decision guardrails", () => {
     expect(d.sellTokens).toBe(0);
   });
 });
+
+describe("opening health, exposure and reason codes", () => {
+  const SAUCE_RISK = { ...RISK, liquidationThresholdBps: 7800 };
+  const deepPool = (price: number) => (s: number) => s * price;
+
+  it("never approves a loan that would open inside the defense warning band", () => {
+    const d = evaluateLoanRequest({
+      marketKey: "sauce",
+      collateralSymbol: "SAUCE",
+      collateralAmount: 50_000,
+      requestedUsdc: 500,
+      oraclePriceUsd: 0.0076,
+      marketPaused: false,
+      risk: SAUCE_RISK,
+      quoteV2AtSize: deepPool(0.0076),
+      v3Bids: [],
+    });
+    const openingHealth = (d.collateralValueUsdc * 0.78) / d.approvedUsdc;
+    expect(openingHealth).toBeGreaterThanOrEqual(1.25);
+  });
+
+  it("shares slippage capacity across every open loan in the market", () => {
+    const thin = makeAmmCurve(0.0076, 2_000);
+    const base = {
+      marketKey: "sauce" as const,
+      collateralSymbol: "SAUCE",
+      collateralAmount: 20_000,
+      requestedUsdc: 100,
+      oraclePriceUsd: 0.0076,
+      marketPaused: false,
+      risk: SAUCE_RISK,
+      quoteV2AtSize: thin,
+      v3Bids: [],
+    };
+    const empty = evaluateLoanRequest(base);
+    const full = evaluateLoanRequest({ ...base, marketOpenDebtUsdc: empty.liquidationCapacityUsdc });
+    expect(full.approvedUsdc).toBe(0);
+    expect(full.reasonCode).toBe("MARKET_EXPOSURE_FULL");
+  });
+
+  it("says the collateral is too small when that is the real reason", () => {
+    const d = evaluateLoanRequest({
+      marketKey: "sauce",
+      collateralSymbol: "SAUCE",
+      collateralAmount: 250,
+      requestedUsdc: 500,
+      oraclePriceUsd: 0.0076,
+      marketPaused: false,
+      risk: SAUCE_RISK,
+      quoteV2AtSize: deepPool(0.0076),
+      v3Bids: [],
+    });
+    expect(d.reasonCode).toBe("COLLATERAL_TOO_SMALL");
+  });
+
+  it("never lets the 8 chunk limit push a chunk past the slippage cap", () => {
+    const d = clampDefenseDecision(
+      { action: "CHUNKED_LIQUIDATION", chunkCount: 3 },
+      {
+        loanId: 9,
+        symbol: "SAUCE",
+        health: 0.95,
+        warningHealth: 1.15,
+        collateralAmount: 120_000,
+        debtUsdc: 600,
+        exitValueUsdc: 700,
+        minChunks: 12,
+        facts: [],
+        quoteLadder: [],
+        telemetry: TELEMETRY,
+      },
+      "test"
+    );
+    expect(d.chunkCount).toBeGreaterThanOrEqual(12);
+  });
+});

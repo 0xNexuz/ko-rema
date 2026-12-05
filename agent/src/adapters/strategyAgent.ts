@@ -229,7 +229,9 @@ export function clampDefenseDecision(
     notes.push(`Chunks raised to ${ctx.minChunks} to stay inside the slippage cap`);
     chunkCount = ctx.minChunks;
   }
-  if (chunkCount > 8) chunkCount = 8;
+  // The model may spread a sale over up to 8 chunks, but never fewer than the slippage cap requires.
+  const maxChunks = Math.max(8, ctx.minChunks);
+  if (chunkCount > maxChunks) chunkCount = maxChunks;
 
   let sellTokens = 0;
   if (action === "CHUNKED_LIQUIDATION") {
@@ -244,7 +246,9 @@ export function clampDefenseDecision(
       action = "HOLD";
     } else {
       sellTokens = Math.round(ctx.collateralAmount * (p / 100) * 10_000) / 10_000;
-      chunkCount = Math.max(1, Math.min(chunkCount, ctx.minChunks));
+      // A partial sale still respects the per-chunk slippage cap.
+      const partialMin = Math.max(1, Math.ceil(ctx.minChunks * (sellTokens / ctx.collateralAmount)));
+      chunkCount = Math.max(partialMin, Math.min(chunkCount, Math.max(8, partialMin)));
     }
   }
   if (action === "HOLD") {
@@ -344,7 +348,7 @@ export class StrategyAgent {
           mustLiquidate: ctx.health < 1,
           maxUnwindPct: 50,
           minChunks: ctx.minChunks,
-          maxChunks: 8,
+          maxChunks: Math.max(8, ctx.minChunks),
         },
         outputSchema: {
           action: "HOLD | PARTIAL_UNWIND | CHUNKED_LIQUIDATION",

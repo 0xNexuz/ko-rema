@@ -26,7 +26,12 @@ export interface ValuationInput {
   quoteV2AtSize: (collateralSize: number) => number;
   v3Bids: OrderbookLevel[];
   v2RouteDescription?: string;
+  /** Debt already open in this market; the slippage capacity is shared by every loan in it. */
+  marketOpenDebtUsdc?: number;
 }
+
+/** Every loan must open with exit health at least this far above the liquidation line. */
+export const MIN_OPENING_HEALTH = 1.25;
 
 const BPS = 10_000;
 
@@ -227,6 +232,7 @@ export function evaluateLoanRequest(input: ValuationInput): ValuationDecision {
     quoteV2AtSize,
     v3Bids,
     v2RouteDescription,
+    marketOpenDebtUsdc = 0,
   } = input;
 
   const oracleValueUsdc = roundUsd(collateralAmount * oraclePriceUsd);
@@ -270,7 +276,13 @@ export function evaluateLoanRequest(input: ValuationInput): ValuationDecision {
 
   const recommendedChunks = planLiquidationChunks(collateralAmount, maxCollateralTokens);
   const penaltyBps = Math.round(haircutBps * 0.75 + exitQuote.priceImpactBps * 0.5);
-  const effectiveLtvBps = Math.max(risk.minLtvBps, risk.baseLtvBps - penaltyBps);
+  // LTV ceiling: a loan at max LTV must open with exit health >= MIN_OPENING_HEALTH, so the
+  // defense loop never has to act on a loan the moment it is approved.
+  const healthLtvCeilingBps = Math.floor(risk.liquidationThresholdBps / MIN_OPENING_HEALTH);
+  const effectiveLtvBps = Math.min(
+    healthLtvCeilingBps,
+    Math.max(risk.minLtvBps, risk.baseLtvBps - penaltyBps)
+  );
   const manipulationFlagged = spotDivergenceBps > risk.maxDivergenceBps;
 
   if (marketPaused) {
@@ -346,8 +358,9 @@ export function evaluateLoanRequest(input: ValuationInput): ValuationDecision {
   }
 
   const ltvCapUsdc = roundUsd((collateralValueUsdc * effectiveLtvBps) / BPS);
+  const remainingCapacityUsdc = roundUsd(Math.max(0, capacityUsdc - Math.max(0, marketOpenDebtUsdc)));
   const maxLoanUsdc = roundUsd(
-    Math.max(0, Math.min(ltvCapUsdc, capacityUsdc, risk.hardCapUsdc))
+    Math.max(0, Math.min(ltvCapUsdc, remainingCapacityUsdc, risk.hardCapUsdc))
   );
 
   if (maxLoanUsdc < risk.minLoanUsdc) {
@@ -370,7 +383,12 @@ export function evaluateLoanRequest(input: ValuationInput): ValuationDecision {
       manipulationFlagged: false,
       circuitBreakerTriggered: false,
       recommendedChunks,
-      reasonCode: "INSUFFICIENT_LIQUIDATION_CAPACITY",
+      reasonCode:
+        ltvCapUsdc < risk.minLoanUsdc
+          ? "COLLATERAL_TOO_SMALL"
+          : remainingCapacityUsdc < risk.minLoanUsdc && capacityUsdc >= risk.minLoanUsdc
+            ? "MARKET_EXPOSURE_FULL"
+            : "INSUFFICIENT_LIQUIDATION_CAPACITY",
     };
   }
 
@@ -399,8 +417,10 @@ export function evaluateLoanRequest(input: ValuationInput): ValuationDecision {
   }
 
   const bindingConstraint =
-    capacityUsdc <= ltvCapUsdc && capacityUsdc <= risk.hardCapUsdc
-      ? "DOWNSIZED_BY_LIQUIDATION_CAPACITY"
+    remainingCapacityUsdc <= ltvCapUsdc && remainingCapacityUsdc <= risk.hardCapUsdc
+      ? remainingCapacityUsdc < capacityUsdc
+        ? "DOWNSIZED_BY_MARKET_EXPOSURE"
+        : "DOWNSIZED_BY_LIQUIDATION_CAPACITY"
       : risk.hardCapUsdc < ltvCapUsdc
         ? "DOWNSIZED_BY_MARKET_HARD_CAP"
         : "DOWNSIZED_BY_EXIT_VALUATION_LTV";
