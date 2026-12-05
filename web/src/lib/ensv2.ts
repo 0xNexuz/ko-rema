@@ -11,7 +11,7 @@ import {
 } from "@ko-rema/shared";
 
 const ENS_RPC_URL =
-  process.env.NEXT_PUBLIC_ENS_RPC_URL || "https://rpc.sepolia.org";
+  process.env.NEXT_PUBLIC_ENS_RPC_URL || "https://ethereum-sepolia-rpc.publicnode.com";
 const ENS_UNIVERSAL_RESOLVER =
   process.env.NEXT_PUBLIC_ENS_UNIVERSAL_RESOLVER || ENSV2_SEPOLIA_CONTRACTS.universalResolver;
 export const ENS_ROOT_DOMAIN =
@@ -114,4 +114,19 @@ export async function resolveAgentFromEnsV2(
     strategyModel,
     updatedAt: new Date().toISOString(),
   };
+}
+
+let agentApiPromise: Promise<string | null> | null = null;
+
+/**
+ * Discovers the agent's API by name: reads the ENSIP-26 `agent-endpoint[api]` record on
+ * agent.<root>. Cached for the page's lifetime; null if ENS cannot be read.
+ */
+export function discoverAgentApiFromEns(): Promise<string | null> {
+  if (!agentApiPromise) {
+    agentApiPromise = resolveTextKeysDirectly(`agent.${ENS_ROOT_DOMAIN}`, ["agent-endpoint[api]"])
+      .then(([url]) => (url && /^https?:\/\//.test(url) ? url.replace(/\/+$/, "") : null))
+      .catch(() => null);
+  }
+  return agentApiPromise;
 }

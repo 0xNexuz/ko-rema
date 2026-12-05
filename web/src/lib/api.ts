@@ -8,8 +8,15 @@ import type {
   ValuationDecision,
 } from "@ko-rema/shared";
 
-const API_BASE =
+import { discoverAgentApiFromEns } from "./ensv2";
+
+/** Used only if agent.ko-rema.eth cannot be read; the app finds the agent through ENS first. */
+const FALLBACK_API_BASE =
   process.env.NEXT_PUBLIC_AGENT_API_URL || "http://localhost:4000";
+
+async function apiBase(): Promise<string> {
+  return (await discoverAgentApiFromEns()) ?? FALLBACK_API_BASE;
+}
 
 export interface MarketWithEns extends MarketSnapshot {
   oracleSource?: string;
@@ -27,7 +34,7 @@ export interface LogEntry {
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}${path}`, {
+    res = await fetch(`${await apiBase()}${path}`, {
       ...init,
       headers: {
         "Content-Type": "application/json",
