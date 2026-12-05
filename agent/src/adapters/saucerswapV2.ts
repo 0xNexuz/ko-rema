@@ -203,6 +203,34 @@ export class SaucerSwapV2Adapter {
     };
   }
 
+  /** QuoterV2 call that also returns each pool's sqrtPriceX96 after the swap (for price impact). */
+  async quoteWithPriceAfter(
+    pathHex: string,
+    amountInRaw: bigint
+  ): Promise<{ amountOut: bigint; sqrtPriceAfter: bigint[] } | null> {
+    const data = quoterIface.encodeFunctionData("quoteExactInput", [pathHex, amountInRaw]);
+    for (const url of this.rpcs) {
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          signal: AbortSignal.timeout(12_000),
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to: this.quoterAddress, data }, "latest"] }),
+        });
+        if (!res.ok) continue;
+        const json = (await res.json()) as { result?: string; error?: { message?: string } };
+        if (json.result && json.result.length > 2) {
+          const d = quoterIface.decodeFunctionResult("quoteExactInput", json.result);
+          return { amountOut: BigInt(d[0]), sqrtPriceAfter: (d[1] as bigint[]).map((x) => BigInt(x)) };
+        }
+        if (json.error?.message && /revert|execution/i.test(json.error.message)) return null;
+      } catch {
+        // next RPC
+      }
+    }
+    return null;
+  }
+
   /** One real QuoterV2.quoteExactInput eth_call against Hedera mainnet. Null if the pool cannot fill it. */
   async quoteOnChainQuoterV2(pathHex: string, amountInRaw: bigint): Promise<bigint | null> {
     const data = quoterIface.encodeFunctionData("quoteExactInput", [pathHex, amountInRaw]);

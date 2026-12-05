@@ -173,6 +173,9 @@ export interface ValuationDecision {
   reasonCode: string;
   strategy?: AgentStrategyProposal;
   explanation?: string;
+  /** Live cost to fake this collateral's price (oracle books + pool) to the break-even point. */
+  attackCostUsdc?: number;
+  attackCostDetail?: { targetRisePct: number; isLowerBound: boolean; venues: Array<{ venue: string; costUsd: number }> };
 }
 
 export type HcsEventType =
@@ -185,7 +188,8 @@ export type HcsEventType =
   | "CIRCUIT_BREAKER_RESET"
   | "ENS_RECORD_UPDATED"
   | "DEFENSE_DECISION"
-  | "ATTACK_REPLAY_STARTED";
+  | "ATTACK_REPLAY_STARTED"
+  | "SCENARIO_RUN";
 
 export interface HcsAuditRecord {
   protocol: "ko-rema";
@@ -222,6 +226,8 @@ export interface MarketSnapshot {
   maxLoanCapUsdc: number;
   v2DepthUsdc: number;
   v3BidDepthUsdc: number;
+  /** Live cost to fake this market's price (oracle books + pool) to the break-even point. */
+  attackCostUsd?: number;
   orderbookTelemetry: OrderbookTelemetry;
   updatedAt: string;
 }

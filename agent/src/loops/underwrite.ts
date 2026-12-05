@@ -64,7 +64,16 @@ export class UnderwritingLoop {
       v3Bids: state.v3Bids,
       v2RouteDescription: state.v2RouteDescription,
       marketOpenDebtUsdc: activeOpenDebtUsdc,
+      attackCostUsdc: state.attackCost?.totalCostUsd,
     });
+    if (state.attackCost) {
+      deterministic.attackCostUsdc = state.attackCost.totalCostUsd;
+      deterministic.attackCostDetail = {
+        targetRisePct: state.attackCost.targetRisePct,
+        isLowerBound: state.attackCost.isLowerBound,
+        venues: [state.attackCost.pool, ...state.attackCost.books].map((v) => ({ venue: v.venue, costUsd: v.costUsd })),
+      };
+    }
 
     const strategy = await this.strategyAgent.decideStrategy({
       deterministic,

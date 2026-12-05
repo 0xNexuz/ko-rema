@@ -7,6 +7,7 @@ import {
   MIN_OPENING_HEALTH,
   OrderbookLevel,
 } from "../math/valuation.js";
+import { AttackCostReport, AttackCostService } from "./attackCost.js";
 import { OracleAdapter } from "./oracle.js";
 import { QuoteSample, SaucerSwapV2Adapter } from "./saucerswapV2.js";
 import { SaucerSwapV3Adapter } from "./saucerswapV3.js";
@@ -30,6 +31,8 @@ export interface LiveMarketState {
   v3Telemetry: OrderbookTelemetry;
   /** Real SaucerSwap QuoterV2 quotes this curve is built from (mainnet). */
   quoteSamples: QuoteSample[];
+  /** Live cost to fake this market's price (oracle books + pool) to the break-even point. */
+  attackCost: AttackCostReport | null;
   quoteV2AtSize: (size: number) => number;
   snapshot: MarketSnapshot;
 }
@@ -49,8 +52,27 @@ export class MarketDataService {
     private readonly v2: SaucerSwapV2Adapter,
     private readonly v3: SaucerSwapV3Adapter,
     private readonly oracle: OracleAdapter,
-    private readonly pauseReader?: PauseReader
+    private readonly pauseReader?: PauseReader,
+    private readonly attackCostService?: AttackCostService
   ) {}
+
+  /** Break-even inflation for a loan at this market's LTV ceiling: 1 / maxLTV - 1. */
+  ltvCeilingBps(marketKey: MarketKey): number {
+    const def = this.config.markets[marketKey];
+    return Math.min(this.config.risk.baseLtvBps, Math.floor(def.liquidationThresholdBps / MIN_OPENING_HEALTH));
+  }
+
+  private async loadAttackCost(marketKey: MarketKey): Promise<AttackCostReport | null> {
+    if (!this.attackCostService) return null;
+    try {
+      const hbar = await this.oracle.getIndependentPrice("hbar");
+      const targetRise = 10_000 / this.ltvCeilingBps(marketKey) - 1;
+      return await this.attackCostService.getReport(marketKey, targetRise, hbar.priceUsd);
+    } catch (err) {
+      console.error(`[ko-rema/attack-cost] ${marketKey} unavailable:`, err);
+      return null;
+    }
+  }
 
   setPaused(marketKey: MarketKey, paused: boolean): void {
     this.pausedMarkets.set(marketKey, paused);
@@ -69,11 +91,12 @@ export class MarketDataService {
   async loadMarketState(marketKey: MarketKey, exactSizes: number[] = []): Promise<LiveMarketState> {
     const def = this.config.markets[marketKey];
 
-    const [oracleReading, v2Cal, v3Snap] = await Promise.all([
+    const [oracleReading, v2Cal, v3Snap, , attackCost] = await Promise.all([
       this.oracle.getPrice(marketKey, def.tokenAddress),
       this.v2.calibrateLiveMarket(marketKey, def.tokenAddress),
       this.v3.fetchOrderbookSnapshot(def.symbol),
       this.refreshPaused(marketKey, def.tokenAddress),
+      this.loadAttackCost(marketKey),
     ]);
 
     const referenceCollateral = marketKey === "sauce" ? 10_000 : 1_000;
@@ -105,6 +128,7 @@ export class MarketDataService {
       quoteV2AtSize,
       v3Bids: v3Snap.bids,
       v2RouteDescription: routeDescription,
+      attackCostUsdc: attackCost?.totalCostUsd,
     });
 
     const exitQuote = computeExitQuote(quoteV2AtSize, v3Snap.bids, referenceCollateral, routeDescription);
@@ -143,6 +167,7 @@ export class MarketDataService {
       maxLoanCapUsdc: def.hardCapUsdc,
       v2DepthUsdc: v2Cal.impliedReserveUsdc,
       v3BidDepthUsdc: v3Snap.telemetry.bidDepthUsdc,
+      attackCostUsd: attackCost?.totalCostUsd,
       orderbookTelemetry: v3Snap.telemetry,
       updatedAt: new Date().toISOString(),
     };
@@ -160,6 +185,7 @@ export class MarketDataService {
       v3Bids: v3Snap.bids,
       v3Telemetry: v3Snap.telemetry,
       quoteSamples: quoted.samples,
+      attackCost,
       quoteV2AtSize,
       snapshot,
     };

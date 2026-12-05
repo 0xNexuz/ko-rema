@@ -9,6 +9,9 @@ export interface OraclePriceReading {
   replayActive: boolean;
   /** True when the price comes from centralized exchange order books only (no DEX volume mixed in). */
   dexIndependent: boolean;
+  /** Each source's price, and how far apart the highest and lowest are. */
+  sources?: Array<{ name: string; usd: number }>;
+  sourceSpreadBps?: number;
 }
 
 /** How long a fresh MockOracle write counts as an active attack replay. */
@@ -27,20 +30,16 @@ const AGGREGATOR_IDS: Record<MarketKey, string> = {
 
 type Quote = { name: string; usd: number };
 
-function median(values: number[]): number {
-  const s = [...values].sort((a, b) => a - b);
-  const m = Math.floor(s.length / 2);
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-}
-
 const valid = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
 
 /**
  * Oracle price for a market, from sources that do not read SaucerSwap.
  *
- * - HBAR: median of Coinbase and KuCoin spot.
+ * - HBAR: the LOWER of Coinbase and KuCoin spot.
  * - HBARX: that HBAR price times Stader's published HBARX exchange rate (HBAR per HBARX).
- * - SAUCE: median of Gate and MEXC spot.
+ * - SAUCE: the LOWER of Gate and MEXC spot.
+ * A lender takes the lowest source, not the median: to inflate a lowest-of price an attacker has
+ * to push every book, while a median of two moves when only the cheapest book is pushed.
  * Only if every exchange source is down does it fall back to the DefiLlama aggregate, which can
  * include SaucerSwap volume; the reading is then marked dexIndependent=false and says so.
  *
@@ -172,12 +171,15 @@ export class OracleAdapter {
     if (marketKey === "hbar" || marketKey === "sauce") {
       const quotes = await this.exchangeQuotes(marketKey);
       if (quotes.length > 0) {
+        const vals = quotes.map((q) => q.usd);
         return {
-          priceUsd: median(quotes.map((q) => q.usd)),
-          source: `Exchange spot: median of ${quotes.map((q) => q.name).join(", ")}`,
+          priceUsd: Math.min(...vals),
+          source: `Exchange spot: lowest of ${quotes.map((q) => q.name).join(", ")}`,
           updatedAt: now,
           replayActive: false,
           dexIndependent: true,
+          sources: quotes,
+          sourceSpreadBps: Math.round(((Math.max(...vals) - Math.min(...vals)) / Math.min(...vals)) * 10_000),
         };
       }
       return this.aggregatorFallback(marketKey);
@@ -189,12 +191,15 @@ export class OracleAdapter {
       this.staderRate().catch(() => null),
     ]);
     if (hbarQuotes.length > 0 && valid(rate)) {
+      const vals = hbarQuotes.map((q) => q.usd);
       return {
-        priceUsd: median(hbarQuotes.map((q) => q.usd)) * rate,
-        source: `HBAR spot (${hbarQuotes.map((q) => q.name).join(", ")}) x Stader rate ${rate.toFixed(4)} HBAR per HBARX`,
+        priceUsd: Math.min(...vals) * rate,
+        source: `Lowest HBAR spot (${hbarQuotes.map((q) => q.name).join(", ")}) x Stader rate ${rate.toFixed(4)} HBAR per HBARX`,
         updatedAt: now,
         replayActive: false,
         dexIndependent: true,
+        sources: [...hbarQuotes, { name: "Stader HBAR per HBARX", usd: rate }],
+        sourceSpreadBps: Math.round(((Math.max(...vals) - Math.min(...vals)) / Math.min(...vals)) * 10_000),
       };
     }
     return this.aggregatorFallback(marketKey);

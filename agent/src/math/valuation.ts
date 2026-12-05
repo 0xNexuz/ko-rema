@@ -28,6 +28,13 @@ export interface ValuationInput {
   v2RouteDescription?: string;
   /** Debt already open in this market; the slippage capacity is shared by every loan in it. */
   marketOpenDebtUsdc?: number;
+  /**
+   * Live cost to fake this collateral's price (oracle books + pool) up to the break-even point.
+   * Total lending in the market stays below attackCostUsdc x attackCostSafetyFactor, so faking the
+   * price always costs more than it could steal.
+   */
+  attackCostUsdc?: number;
+  attackCostSafetyFactor?: number;
 }
 
 /** Every loan must open with exit health at least this far above the liquidation line. */
@@ -233,6 +240,8 @@ export function evaluateLoanRequest(input: ValuationInput): ValuationDecision {
     v3Bids,
     v2RouteDescription,
     marketOpenDebtUsdc = 0,
+    attackCostUsdc,
+    attackCostSafetyFactor = 0.5,
   } = input;
 
   const oracleValueUsdc = roundUsd(collateralAmount * oraclePriceUsd);
@@ -359,8 +368,12 @@ export function evaluateLoanRequest(input: ValuationInput): ValuationDecision {
 
   const ltvCapUsdc = roundUsd((collateralValueUsdc * effectiveLtvBps) / BPS);
   const remainingCapacityUsdc = roundUsd(Math.max(0, capacityUsdc - Math.max(0, marketOpenDebtUsdc)));
+  const attackCapUsdc =
+    typeof attackCostUsdc === "number" && Number.isFinite(attackCostUsdc)
+      ? roundUsd(Math.max(0, attackCostUsdc * attackCostSafetyFactor - Math.max(0, marketOpenDebtUsdc)))
+      : Number.POSITIVE_INFINITY;
   const maxLoanUsdc = roundUsd(
-    Math.max(0, Math.min(ltvCapUsdc, remainingCapacityUsdc, risk.hardCapUsdc))
+    Math.max(0, Math.min(ltvCapUsdc, remainingCapacityUsdc, risk.hardCapUsdc, attackCapUsdc))
   );
 
   if (maxLoanUsdc < risk.minLoanUsdc) {
@@ -386,6 +399,8 @@ export function evaluateLoanRequest(input: ValuationInput): ValuationDecision {
       reasonCode:
         ltvCapUsdc < risk.minLoanUsdc
           ? "COLLATERAL_TOO_SMALL"
+          : attackCapUsdc < risk.minLoanUsdc
+            ? "CHEAP_TO_FAKE"
           : remainingCapacityUsdc < risk.minLoanUsdc && capacityUsdc >= risk.minLoanUsdc
             ? "MARKET_EXPOSURE_FULL"
             : "INSUFFICIENT_LIQUIDATION_CAPACITY",
@@ -417,7 +432,9 @@ export function evaluateLoanRequest(input: ValuationInput): ValuationDecision {
   }
 
   const bindingConstraint =
-    remainingCapacityUsdc <= ltvCapUsdc && remainingCapacityUsdc <= risk.hardCapUsdc
+    attackCapUsdc < ltvCapUsdc && attackCapUsdc < remainingCapacityUsdc && attackCapUsdc < risk.hardCapUsdc
+      ? "DOWNSIZED_BY_ATTACK_COST"
+      : remainingCapacityUsdc <= ltvCapUsdc && remainingCapacityUsdc <= risk.hardCapUsdc
       ? remainingCapacityUsdc < capacityUsdc
         ? "DOWNSIZED_BY_MARKET_EXPOSURE"
         : "DOWNSIZED_BY_LIQUIDATION_CAPACITY"
