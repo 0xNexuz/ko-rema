@@ -151,7 +151,7 @@ export class DefenseLoop {
             spotDivergenceBps: state.snapshot.spotDivergenceBps,
             thresholdBps: limit,
           },
-          rationale: `Circuit breaker tripped for ${state.def.symbol}: oracle and real sell price differ by ${(state.snapshot.spotDivergenceBps / 100).toFixed(2)}% (limit ${(limit / 100).toFixed(2)}%). Market paused.`,
+          rationale: `Circuit breaker tripped for ${state.def.symbol}: oracle and real sell price differ by ${state.snapshot.spotDivergenceBps > 100_000 ? "over 1,000" : (state.snapshot.spotDivergenceBps / 100).toFixed(2)}% (limit ${(limit / 100).toFixed(2)}%). Market paused.`,
         });
         const tx = await this.loanStore
           .requireWritableContract()

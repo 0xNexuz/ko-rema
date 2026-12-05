@@ -118,7 +118,7 @@ export function verifyAndClampStrategy(
 }
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
-const pct = (bps: number) => `${(bps / 100).toFixed(1)}%`;
+const pct = (bps: number) => (bps > 100_000 ? "over 1,000%" : `${(bps / 100).toFixed(1)}%`);
 
 /** Numbers and comparisons computed in code. The model may only quote these. */
 export function buildUnderwriteFacts(d: ValuationDecision): string[] {
