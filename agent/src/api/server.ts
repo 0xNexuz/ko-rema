@@ -10,6 +10,17 @@ import { StrategyAgent } from "../adapters/strategyAgent.js";
 import { computeExitQuote } from "../math/valuation.js";
 import { LoanStore } from "../loops/loanStore.js";
 import { UnderwritingLoop } from "../loops/underwrite.js";
+import { DemoActions, UserFacingError } from "./demoActions.js";
+
+/** Logs the real error and sends the user one plain sentence (never a stack trace or raw code). */
+function sendError(res: express.Response, err: unknown, plain: string, status = 503) {
+  if (err instanceof UserFacingError) {
+    res.status(400).json({ error: err.message });
+    return;
+  }
+  console.error("[ko-rema/api]", plain, err);
+  res.status(status).json({ error: plain });
+}
 
 function parseMarketKey(raw: unknown): MarketKey {
   if (raw === "hbar" || raw === "sauce") return raw;
@@ -29,6 +40,7 @@ export function createApiServer(deps: {
   const app = express();
   app.use(cors());
   app.use(express.json());
+  const demo = new DemoActions(deps.config, deps.loanStore, deps.hcs);
 
   app.get("/health", (_req, res) => {
     res.json({
@@ -68,9 +80,7 @@ export function createApiServer(deps: {
       );
       res.json({ markets: results });
     } catch (err) {
-      res.status(503).json({
-        error: err instanceof Error ? err.message : String(err),
-      });
+      sendError(res, err, "Live market data is taking longer than usual. Please try again in a few seconds.");
     }
   });
 
@@ -81,11 +91,11 @@ export function createApiServer(deps: {
       const requestedUsdc = Number(req.body?.requestedUsdc ?? 0);
 
       if (!Number.isFinite(collateralAmount) || collateralAmount <= 0) {
-        res.status(400).json({ error: "collateralAmount must be > 0" });
+        res.status(400).json({ error: "Enter how much collateral you want to deposit." });
         return;
       }
       if (!Number.isFinite(requestedUsdc) || requestedUsdc <= 0) {
-        res.status(400).json({ error: "requestedUsdc must be > 0" });
+        res.status(400).json({ error: "Enter how much USDC you want to borrow." });
         return;
       }
 
@@ -96,9 +106,7 @@ export function createApiServer(deps: {
       );
       res.json({ decision });
     } catch (err) {
-      res.status(503).json({
-        error: err instanceof Error ? err.message : String(err),
-      });
+      sendError(res, err, "The agent couldn't price this loan right now. Please try again in a few seconds.");
     }
   });
 
@@ -143,9 +151,7 @@ export function createApiServer(deps: {
 
       res.json({ positions });
     } catch (err) {
-      res.status(503).json({
-        error: err instanceof Error ? err.message : String(err),
-      });
+      sendError(res, err, "Positions couldn't be loaded right now. Please try again shortly.");
     }
   });
 
@@ -155,6 +161,7 @@ export function createApiServer(deps: {
       const topicIds = topicId
         ? [topicId]
         : [
+            deps.config.agentHcsTopicId,
             deps.config.markets.hbarx.hcsTopicId,
             deps.config.markets.hbar.hcsTopicId,
             deps.config.markets.sauce.hcsTopicId,
@@ -163,7 +170,7 @@ export function createApiServer(deps: {
       if (topicIds.length === 0) {
         res.status(503).json({
           error:
-            "No HCS topics configured. Run `npm --workspace=agent run setup:hcs` and populate HCS_TOPIC_* in .env.",
+            "The audit log is not set up on this deployment yet.",
         });
         return;
       }
@@ -186,9 +193,7 @@ export function createApiServer(deps: {
         })),
       });
     } catch (err) {
-      res.status(503).json({
-        error: err instanceof Error ? err.message : String(err),
-      });
+      sendError(res, err, "The audit log couldn't be loaded right now. Please try again shortly.");
     }
   });
 
@@ -213,9 +218,24 @@ export function createApiServer(deps: {
         markets: marketRecords,
       });
     } catch (err) {
-      res.status(503).json({
-        error: err instanceof Error ? err.message : String(err),
-      });
+      sendError(res, err, "ENS records couldn't be read right now. Please try again shortly.");
+    }
+  });
+
+  app.post("/api/faucet", async (req, res) => {
+    try {
+      const result = await demo.faucet(String(req.body?.address ?? ""), parseMarketKey(req.body?.marketKey));
+      res.json(result);
+    } catch (err) {
+      sendError(res, err, "Test tokens couldn't be sent right now. Please try again in a minute.");
+    }
+  });
+
+  app.post("/api/replay-attack", async (_req, res) => {
+    try {
+      res.json(await demo.replayAttack());
+    } catch (err) {
+      sendError(res, err, "The attack replay couldn't start right now. Please try again in a minute.");
     }
   });
 
