@@ -71,6 +71,17 @@ export class LoanStore {
     return this.contract !== null;
   }
 
+  /** On-chain pause flag from LoanBook.markets(token). Null if the contract cannot be read. */
+  async fetchMarketPaused(collateralToken: string): Promise<boolean | null> {
+    if (!this.contract) return null;
+    try {
+      const m = await this.contract.markets(collateralToken);
+      return Boolean(m.paused ?? m[1]);
+    } catch {
+      return null;
+    }
+  }
+
   isWritable(): boolean {
     return this.contract !== null && this.signer !== null;
   }

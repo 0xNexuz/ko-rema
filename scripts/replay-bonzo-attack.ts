@@ -56,15 +56,12 @@ async function main() {
 
   // Step 1 & 2: Spike MockOracle to 1e30 and submit (or resume existing PENDING) 250 SAUCE -> $500 USDC exploit loan
   const exploitPriceE8 = 10n ** 30n;
-  const [currentPriceE8] = await mockOracle.getPrice(sauceToken);
-  if (BigInt(currentPriceE8) !== exploitPriceE8) {
-    console.log("[1] Spiking testnet MockOracle SAUCE price to 1e30...");
-    const spikeTx = await mockOracle.setPrice(sauceToken, exploitPriceE8);
-    const spikeRc = await spikeTx.wait();
-    console.log(`    MockOracle spike tx: ${spikeRc?.hash ?? spikeTx.hash}`);
-  } else {
-    console.log("[1] Testnet MockOracle SAUCE price already spiked at 1e30.");
-  }
+  // Always write the spike: the agent only treats a MockOracle price as the attacker's feed while it is
+  // fresh (REPLAY_WINDOW_SECONDS), exactly like a manipulated update landing on-chain.
+  console.log("[1] Spiking testnet MockOracle SAUCE price to 1e30...");
+  const spikeTx = await mockOracle.setPrice(sauceToken, exploitPriceE8);
+  const spikeRc = await spikeTx.wait();
+  console.log(`    MockOracle spike tx: ${spikeRc?.hash ?? spikeTx.hash}`);
 
   let loanId = Number(await loanBook.nextLoanId()) - 1;
   let existingPending = false;

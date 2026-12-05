@@ -183,7 +183,9 @@ export type HcsEventType =
   | "LIQUIDATION_CHUNK"
   | "CIRCUIT_BREAKER_TRIPPED"
   | "CIRCUIT_BREAKER_RESET"
-  | "ENS_RECORD_UPDATED";
+  | "ENS_RECORD_UPDATED"
+  | "DEFENSE_DECISION"
+  | "ATTACK_REPLAY_STARTED";
 
 export interface HcsAuditRecord {
   protocol: "ko-rema";
@@ -208,7 +210,11 @@ export interface MarketSnapshot {
   hcsTopicId: string;
   status: MarketStatus;
   oraclePriceUsd: number;
+  /** Where the oracle price came from (independent feed, or the testnet replay feed). */
+  oracleSource?: string;
   exitPriceUsd: number;
+  /** The real quote route the exit price comes from. */
+  exitQuoteSource?: string;
   haircutBps: number;
   spotDivergenceBps: number;
   maxLtvBps: number;

@@ -244,10 +244,15 @@ export function evaluateLoanRequest(input: ValuationInput): ValuationDecision {
     spotProbeSize,
     v2RouteDescription
   );
+  // Both directions count: an oracle pumped above the pool (Bonzo) and a pool pumped above an
+  // independent oracle are both signs that one of the two prices is being manipulated.
+  const spotExit = spotExitQuote.effectiveExitPriceUsd;
   const spotDivergenceBps =
-    oraclePriceUsd > 0 && spotExitQuote.effectiveExitPriceUsd < oraclePriceUsd
-      ? Math.round(((oraclePriceUsd - spotExitQuote.effectiveExitPriceUsd) / oraclePriceUsd) * BPS)
-      : 0;
+    oraclePriceUsd > 0 && spotExit > 0
+      ? Math.round((Math.abs(oraclePriceUsd - spotExit) / Math.min(oraclePriceUsd, spotExit)) * BPS)
+      : oraclePriceUsd > 0
+        ? BPS * 100
+        : 0;
 
   const collateralValueUsdc = roundUsd(Math.min(oracleValueUsdc, exitQuote.bestExitUsdc));
 

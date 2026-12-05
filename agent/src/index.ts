@@ -43,8 +43,8 @@ async function main() {
     agentPrivateKey: config.ensAgentPrivateKey,
   });
   const strategyAgent = new StrategyAgent(config);
-  const marketData = new MarketDataService(config, v2, v3, oracle);
   const loanStore = new LoanStore(config);
+  const marketData = new MarketDataService(config, v2, v3, oracle, loanStore);
 
   const underwriteLoop = new UnderwritingLoop(
     config,
@@ -54,7 +54,7 @@ async function main() {
     strategyAgent,
     loanStore
   );
-  const defenseLoop = new DefenseLoop(config, marketData, hcs, ens, loanStore);
+  const defenseLoop = new DefenseLoop(config, marketData, hcs, ens, loanStore, strategyAgent);
 
   underwriteLoop.start();
   defenseLoop.start();
