@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Bot, Globe, Lock, RefreshCw } from "lucide-react";
+import { Lock, RefreshCw } from "lucide-react";
 import type { AgentEnsIdentity, MarketEnsRecords } from "@ko-rema/shared";
 import { fetchMarkets, MarketWithEns } from "@/lib/api";
 import {
@@ -9,6 +9,8 @@ import {
   resolveAgentFromEnsV2,
   resolveMarketFromEnsV2,
 } from "@/lib/ensv2";
+import { Notice, PageHeader } from "@/components/ui";
+import { PixelAgent, PixelWindow } from "@/components/art/PixelAgent";
 
 export default function MarketsPage() {
   const [markets, setMarkets] = useState<MarketWithEns[]>([]);
@@ -54,110 +56,111 @@ export default function MarketsPage() {
   }, [load]);
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold text-white">
-            ENSv2 Agent Identity &amp; Live Markets
-          </h1>
-          <p className="mt-1 text-sm text-slate-400">
-            Resolved directly from ENSv2 <span className="font-mono text-emerald-400">UniversalResolverV2</span> /{" "}
-            <span className="font-mono text-emerald-400">PermissionedResolver</span>. Risk parameters
-            are written autonomously by the agent under a scoped Enhanced Access Control (EAC) role.
-          </p>
-        </div>
-        <button
-          onClick={load}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-panel px-3 py-1.5 text-xs text-slate-300 hover:text-white"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          Refresh
-        </button>
-      </div>
+    <div className="space-y-8">
+      <PageHeader
+        code="KR—04"
+        meta="Resolved from ENSv2"
+        title="Markets and"
+        outline="agent identity"
+        action={
+          <button onClick={load} className="btn btn-ghost shrink-0 !px-3 !py-2">
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </button>
+        }
+      >
+        Read straight from ENSv2 (<span className="font-mono text-[13px]">UniversalResolverV2</span>{" "}
+        and <span className="font-mono text-[13px]">PermissionedResolver</span>). The agent writes
+        each market&apos;s risk settings itself, under a scoped Enhanced Access Control (EAC) role.
+      </PageHeader>
 
-      {/* Autonomous Agent ENSv2 Identity Card (agent.ko-rema.eth) */}
-      <section className="rounded-xl border border-emerald-500/30 bg-panel p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <Bot className="h-5 w-5 text-emerald-400" />
-            <div>
-              <h2 className="font-mono text-base font-semibold text-white">
+      {/* Agent ENSv2 identity card (agent.ko-rema.eth) */}
+      <section className="box fade-up bg-ink text-paper">
+        <div className="flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
+          <div className="flex min-w-0 items-center gap-4">
+            <PixelAgent mood="ok" className="h-16 w-auto shrink-0" />
+            <div className="min-w-0">
+              <h2 className="break-all font-display text-2xl uppercase leading-none sm:text-4xl">
                 agent.{ENS_ROOT_DOMAIN}
               </h2>
-              <p className="text-xs text-slate-400">
-                Autonomous Credit Agent ENSv2 Identity &amp; Verifiable On-Chain Track Record
+              <p className="label mt-2.5 leading-relaxed text-paper/70">
+                Agent identity and on-chain track record
               </p>
             </div>
           </div>
-          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 font-mono text-[11px] text-emerald-300">
-            <Lock className="h-3 w-3" /> EAC Scoped: ROLE_SET_TEXT Only
+          <span className="chip border-paper text-paper">
+            <Lock className="h-3 w-3" /> EAC scope: ROLE_SET_TEXT only
           </span>
         </div>
 
         {agentIdentity ? (
-          <div className="mt-4 grid gap-2.5 font-mono text-xs sm:grid-cols-3 lg:grid-cols-6">
-            <RecordRow k="hederaAccount" v={agentIdentity.hederaAccount || "—"} />
-            <RecordRow k="hcsTopic" v={agentIdentity.hcsTopic || "—"} />
-            <RecordRow k="loansUnderwritten" v={agentIdentity.loansUnderwritten || "0"} />
-            <RecordRow k="attacksBlocked" v={agentIdentity.attacksBlocked || "0"} />
-            <RecordRow k="badDebtUsdc" v={`$${agentIdentity.badDebtUsdc || "0.00"}`} />
-            <RecordRow k="strategyModel" v={agentIdentity.strategyModel || "—"} />
-          </div>
+          <dl className="grid grid-cols-2 gap-px border-t-[1.5px] border-paper/40 bg-paper/40 sm:grid-cols-3 lg:grid-cols-6">
+            <IdentityCell k="hederaAccount" v={agentIdentity.hederaAccount || "—"} />
+            <IdentityCell k="hcsTopic" v={agentIdentity.hcsTopic || "—"} />
+            <IdentityCell k="loansUnderwritten" v={agentIdentity.loansUnderwritten || "0"} />
+            <IdentityCell k="attacksBlocked" v={agentIdentity.attacksBlocked || "0"} />
+            <IdentityCell k="badDebtUsdc" v={`$${agentIdentity.badDebtUsdc || "0.00"}`} />
+            <IdentityCell k="strategyModel" v={agentIdentity.strategyModel || "—"} />
+          </dl>
         ) : (
-          <p className="mt-3 font-mono text-xs text-slate-500">
-            Waiting for live ENSv2 resolution of agent.{ENS_ROOT_DOMAIN} (run setup:ensv2 with
-            Sepolia/Mainnet resolver configured).
+          <p className="border-t-[1.5px] border-paper/40 p-5 font-mono text-xs leading-relaxed text-paper/75 sm:px-6">
+            {loading
+              ? `Resolving agent.${ENS_ROOT_DOMAIN} from ENSv2...`
+              : `agent.${ENS_ROOT_DOMAIN} did not resolve. Check the Sepolia RPC and that setup:ensv2 has published the records.`}
           </p>
         )}
       </section>
 
       {error && (
-        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
-          Live SaucerSwap / Agent telemetry diagnostic: {error}
-        </div>
+        <Notice tone="warn" title="Agent not reachable">
+          Live SaucerSwap depth comes from the Ko-Rema agent. Details: {error}
+        </Notice>
       )}
 
-      {loading && markets.length === 0 ? (
-        <div className="rounded-xl border border-hairline bg-panel p-8 text-center text-sm text-slate-500">
-          Resolving ENSv2 subnames &amp; live SaucerSwap V2/V3 depth...
+      {markets.length === 0 ? (
+        <div className="blueprint box fade-up flex flex-col items-center gap-5 px-5 py-12 text-center sm:flex-row sm:justify-center sm:text-left">
+          <PixelAgent lens mood="idle" className="h-20 w-auto shrink-0" />
+          <PixelWindow title="SaucerSwap V2 + V3" className="max-w-md">
+            {loading
+              ? "Resolving ENSv2 subnames and live depth..."
+              : "No market depth yet. It appears when the agent is online."}
+          </PixelWindow>
         </div>
       ) : (
         <div className="grid gap-6 md:grid-cols-3">
-          {markets.map((m) => {
+          {markets.map((m, i) => {
             const ens = directEnsMap[m.key] || m.ensRecords;
             const status = ens?.status || m.status;
             return (
-              <div key={m.key} className="space-y-4 rounded-xl border border-hairline bg-panel p-5">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <Globe className="h-4 w-4 text-emerald-400" />
-                      <span className="font-mono text-sm font-semibold text-white">
-                        {m.ensName}
-                      </span>
+              <article
+                key={m.key}
+                className="box fade-up flex flex-col bg-paper"
+                style={{ ["--d" as string]: `${i * 90}ms` }}
+              >
+                <div className="flex items-start justify-between gap-3 border-b-[1.5px] border-ink p-4">
+                  <div className="min-w-0">
+                    <h3 className="font-display text-4xl uppercase leading-none">{m.symbol}</h3>
+                    <div className="mt-2 break-all font-mono text-[11px] text-ink/70">
+                      {m.ensName}
                     </div>
-                    <div className="mt-1 font-mono text-[11px] text-slate-400">
-                      {m.symbol} • HTS {m.tokenId}
-                    </div>
+                    <div className="mt-0.5 font-mono text-[11px] text-ink/70">HTS {m.tokenId}</div>
                   </div>
                   <span
-                    className={`rounded-full px-2 py-0.5 font-mono text-[11px] uppercase ${
+                    className={`chip ${
                       status === "paused"
-                        ? "bg-rose-500/20 text-rose-300"
+                        ? "chip-stop"
                         : status === "tightened"
-                          ? "bg-amber-500/20 text-amber-300"
-                          : "bg-emerald-500/20 text-emerald-300"
+                          ? "chip-warn"
+                          : "chip-ok"
                     }`}
                   >
                     {status}
                   </span>
                 </div>
 
-                <div className="rounded-lg border border-hairline bg-obsidian p-3.5">
-                  <div className="mb-2 text-[10px] uppercase tracking-wider text-slate-400">
-                    ENSv2 Text Records
-                  </div>
-                  <div className="space-y-1.5 font-mono text-xs">
+                <div className="flex-1 p-4">
+                  <div className="label mb-3 text-ink/65">ENSv2 text records</div>
+                  <dl className="font-mono text-xs">
                     <RecordRow k="haircut" v={ens?.haircut || `${(m.haircutBps / 100).toFixed(2)}%`} />
                     <RecordRow k="maxLTV" v={ens?.maxLTV || `${(m.maxLtvBps / 100).toFixed(1)}%`} />
                     <RecordRow
@@ -169,23 +172,25 @@ export default function MarketsPage() {
                       k="loanbook"
                       v={ens?.loanbook ? `${ens.loanbook.slice(0, 8)}...` : "unset"}
                     />
-                  </div>
+                  </dl>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
-                  <div className="rounded-lg border border-hairline bg-panelElevated p-2.5">
-                    <div className="text-[10px] text-slate-400">V2 Depth</div>
-                    <div className="mt-0.5 text-emerald-400">${m.v2DepthUsdc.toLocaleString()}</div>
+                <div className="blueprint grid grid-cols-2 border-t-[1.5px] border-ink font-mono">
+                  <div className="border-r border-white/50 p-3.5">
+                    <div className="label text-white/70">V2 depth</div>
+                    <div className="mt-2 text-sm font-semibold tabular-nums">
+                      ${m.v2DepthUsdc.toLocaleString()}
+                    </div>
                   </div>
-                  <div className="rounded-lg border border-hairline bg-panelElevated p-2.5">
-                    <div className="text-[10px] text-slate-400">V3 Skew / Spread</div>
-                    <div className="mt-0.5 text-cyan-400">
+                  <div className="p-3.5">
+                    <div className="label text-white/70">V3 skew / spread</div>
+                    <div className="mt-2 text-sm font-semibold tabular-nums">
                       {m.orderbookTelemetry.bidAskSkew.toFixed(2)} /{" "}
                       {m.orderbookTelemetry.spreadBps} bps
                     </div>
                   </div>
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>
@@ -194,11 +199,25 @@ export default function MarketsPage() {
   );
 }
 
+function IdentityCell({ k, v }: { k: string; v: string }) {
+  return (
+    <div className="min-w-0 bg-ink p-4">
+      <dt className="font-mono text-[11px] text-paper/65">{k}</dt>
+      <dd className="mt-2 truncate font-mono text-sm font-semibold" title={v}>
+        {v}
+      </dd>
+    </div>
+  );
+}
+
 function RecordRow({ k, v }: { k: string; v: string }) {
   return (
-    <div className="flex items-center justify-between gap-2 rounded bg-panelElevated/70 px-2.5 py-1.5">
-      <span className="text-slate-400">{k}</span>
-      <span className="truncate font-semibold text-white">{v}</span>
+    <div className="flex items-baseline gap-2 py-1.5">
+      <dt className="shrink-0 text-ink/70">{k}</dt>
+      <span className="mb-1 flex-1 border-b border-dotted border-ink/50" aria-hidden />
+      <dd className="truncate font-semibold" title={v}>
+        {v}
+      </dd>
     </div>
   );
 }
