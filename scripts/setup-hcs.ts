@@ -40,6 +40,7 @@ async function main() {
   console.log(`HCS_TOPIC_HBARX=${hbarxTopic}`);
   console.log(`HCS_TOPIC_HBAR=${hbarTopic}`);
   console.log(`HCS_TOPIC_SAUCE=${sauceTopic}`);
+  hcs.close();
 }
 
 main().catch((err) => {

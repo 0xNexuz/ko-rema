@@ -96,8 +96,17 @@ npm --workspace=agent run demo:attack
 ---
 
 ## Live On-Chain Deployments & Verification Links
-*(Populated upon live testnet/mainnet broadcast)*
-- **Hedera Testnet `LoanBook`:** Pending live deployment
-- **Hedera Mainnet `LoanBook`:** Pending live deployment
-- **HCS Topics:** Pending `setup:hcs`
-- **ENSv2 (`ko-rema.eth`):** Pending `setup:ensv2`
+
+### Hedera Testnet (Live)
+- **`LoanBook.sol`:** [`0xb63C3a8103E3a28bc74E030868b440Ffc3328Df7`](https://hashscan.io/testnet/contract/0xb63C3a8103E3a28bc74E030868b440Ffc3328Df7) (Entity `0.0.11742590`)
+- **`MockOracle.sol` (Testnet Exploit Replay Only):** [`0x0f7E50a59FF4DCEA4939e56852AAb6B61a26474C`](https://hashscan.io/testnet/contract/0x0f7E50a59FF4DCEA4939e56852AAb6B61a26474C)
+- **HCS Topics:**
+  - `agent.ko-rema.eth`: [`0.0.11742470`](https://hashscan.io/testnet/topic/0.0.11742470)
+  - `hbarx.ko-rema.eth`: [`0.0.11742471`](https://hashscan.io/testnet/topic/0.0.11742471)
+  - `hbar.ko-rema.eth`: [`0.0.11742472`](https://hashscan.io/testnet/topic/0.0.11742472)
+  - `sauce.ko-rema.eth`: [`0.0.11742474`](https://hashscan.io/testnet/topic/0.0.11742474)
+- **Full Manifest:** [`contracts/deployments.hederaTestnet.json`](contracts/deployments.hederaTestnet.json)
+
+### Hedera Mainnet & ENSv2
+- **Hedera Mainnet `LoanBook`:** Pending mainnet deployment
+- **ENSv2 (`ko-rema.eth` on Sepolia):** Pending Sepolia ETH funding for `setup:ensv2`

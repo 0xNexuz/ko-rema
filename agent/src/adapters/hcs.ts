@@ -39,6 +39,12 @@ export class HcsPublisher {
     return this.client !== null;
   }
 
+  close(): void {
+    if (this.client) {
+      this.client.close();
+    }
+  }
+
   private requireClient(): Client {
     if (!this.client) {
       throw new Error(
