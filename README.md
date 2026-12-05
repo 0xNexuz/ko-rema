@@ -66,9 +66,10 @@ Everything below ran on Hedera testnet and can be checked on HashScan.
 
 | What happened | Result | Evidence |
 |---|---|---|
-| Normal loan: 2,000 HBARX for $60 USDC | Approved by the agent | [approval tx](https://hashscan.io/testnet/transaction/0xd8a84769ca454b86b6d788c388ba81355c5851d80195ed413b67b76ac2150f31) |
-| Bonzo attack replay: 250 SAUCE, oracle spiked to an absurd price | Real sell value was $1.76. Loan **rejected**, SAUCE market **paused** | [attack attempt](https://hashscan.io/testnet/transaction/0x567e2116dc978d0c63b0f65f56854a002de9e4f774eb3faf40b815a8069f2bf3) · [logged reason](https://hashscan.io/testnet/topic/0.0.11742474) |
-| Unhealthy loan: 1,000 HBARX, health fell to 0.868 | Sold in 2 chunks, **$0.00 bad debt** | [chunk 1](https://hashscan.io/testnet/transaction/0x5a575d06ff0981507af85696f93cac19225b568ee1831ad561f28da8fc26a621) · [chunk 2](https://hashscan.io/testnet/transaction/0x3e10b61201548d0b72b8d272e1efc1407205a84b683f15811128686612b3d801) |
+| A fresh wallet used the in-app faucet, then asked for $60 against 2,000 HBAR | Real sell quote $97.71 vs oracle $98.36. **Approved** by the agent 10 seconds later | [faucet mint](https://hashscan.io/testnet/transaction/0xd02d89633173887010a065a8064b1c273d161bfdef27adfe1fa287cb59429e27) · [request](https://hashscan.io/testnet/transaction/0x2162c0f0daf75b359cff6318ed247de7803edb75fd4af0090f0a391e634ac9d0) · [approval](https://hashscan.io/testnet/transaction/0xbeccacbd86ca1531cda33d763c822ffb36e9d8378af1c73ff9b2d1989d7532de) · [logged reason](https://hashscan.io/testnet/topic/0.0.11742472) |
+| Bonzo attack replay from the app button: oracle pushed to an absurd SAUCE price, $500 asked against 250 SAUCE | Loan **rejected** 13 seconds later, SAUCE market **paused**, `sauce.ko-rema.eth` set to `paused` | [oracle spike](https://hashscan.io/testnet/transaction/0x37bc2a2e2890bbd3f033a93aeba3b26afec79a78bf32c49ae62f1c9650a11a89) · [attack request](https://hashscan.io/testnet/transaction/0xc3a26929a86a1ecfcfe852bf7a783f0c4abef51998d5c02c4d1a68dc4b694ccd) · [reject](https://hashscan.io/testnet/transaction/0x6f2fce5d1266d6dc6c8154b03b387f4705eca74c6b5032d9f3d38d60bf626b44) · [pause](https://hashscan.io/testnet/transaction/0x16dc15a7534346cfe03664c6aa0ef73d982e2626e0f31007a12588f4155d1b5f) · [logged reason](https://hashscan.io/testnet/topic/0.0.11742474) |
+| After a replay, the oracle and the real sell price agreed again | Market **reopened by the agent** on its own and logged why | [unpause](https://hashscan.io/testnet/transaction/0x327722c4e8597dfcb6299c95ae7d93b18f66dc4b461347bb271049d72a35425a) |
+| A SAUCE loan opened at the full limit, so its exit health (1.138) sat inside the 1.15 warning band | The AI chose a **partial unwind of 30%**: "Selling 30% collateral would repay $115.37 debt, improving health to 1.253." The agent re-quoted that exact chunk on SaucerSwap ($115.47) and sold it on chain | [loan approved](https://hashscan.io/testnet/transaction/0xe524b90cf7d99ff617c8bea73e6ff8cb7b71bf6eb089c22dc063f06831c52ff7) · [AI decision on HCS](https://hashscan.io/testnet/topic/0.0.11742474) · [unwind sale](https://hashscan.io/testnet/transaction/0x1b2d7c09e4a389c9d688b7c3a93443750569ac651f43ca2ad531d68c377a33ee) |
 
 **What is real and what is not.**
 
@@ -168,7 +169,7 @@ Or from the app: **Get test tokens** mints testnet collateral (plus a little tes
 
 ```bash
 npm --workspace=agent run demo:attack      # replay the Bonzo attack
-npm --workspace=agent run demo:liquidate   # multi-chunk liquidation
+npm --workspace=agent run demo:liquidate   # scripted walkthrough of the chunked liquidation contract path (fixed sizes; the live agent picks its own)
 ```
 
 ### Deployed addresses
