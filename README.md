@@ -76,7 +76,7 @@ Everything below ran on Hedera testnet and can be checked on HashScan.
 - Collateral and USDC on testnet are test tokens we deployed, because SaucerSwap's pools live on mainnet.
 - Sell quotes are real: every quote is a `QuoterV2.quoteExactInput` call against SaucerSwap's mainnet pools ([`saucerswapV2.ts`](agent/src/adapters/saucerswapV2.ts)).
 - On testnet, liquidations sell through a stand-in router. Before each chunk the agent sets that router to fill at the real mainnet quote for that exact chunk, so testnet fills match what SaucerSwap would pay.
-- The fake oracle (`MockOracle`) plays the role of the feed Bonzo trusted. The agent only reads it for 15 minutes after the replay writes to it. The rest of the time the oracle is Coinbase and CoinGecko.
+- The fake oracle (`MockOracle`) plays the role of the feed Bonzo trusted. The agent only reads it for 5 minutes after the replay writes to it. The rest of the time the oracle is Coinbase and CoinGecko.
 
 ---
 

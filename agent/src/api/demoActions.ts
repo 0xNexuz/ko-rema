@@ -18,6 +18,12 @@ const REPLAY_COOLDOWN_MS = 5 * 60_000;
 
 export class UserFacingError extends Error {}
 
+/** While a replay is being set up, the defense loop leaves SAUCE alone so the underwriting loop meets the attack loan. */
+let replaySetupUntil = 0;
+export function replaySetupInProgress(): boolean {
+  return Date.now() < replaySetupUntil;
+}
+
 /**
  * Two testnet-only actions a judge can trigger from the app:
  * - faucet: mint test collateral (and a little testnet HBAR for gas) to their wallet so they can borrow.
@@ -92,18 +98,20 @@ export class DemoActions {
       );
     }
     this.replayLast = Date.now();
+    replaySetupUntil = Date.now() + 45_000;
 
-    // 1. The attacker pushes a manipulated price into the on-chain feed.
-    const oracle = new ethers.Contract(this.config.mockOracleAddress, MOCK_ORACLE_ABI, signer);
-    const spikeTx = await oracle.setPrice(sauce.tokenAddress, 10n ** 30n);
-    const spikeRc = await spikeTx.wait();
-
-    // 2. The attacker deposits 250 SAUCE (worth about $2 on SaucerSwap) and asks for $500.
+    try {
+    // 1. The attacker gets 250 SAUCE ready (worth about $2 on SaucerSwap).
     const collateralRaw = ethers.parseUnits("250", sauce.decimals);
     const mint = new ethers.Contract(sauce.tokenAddress, MINT_ABI, signer);
     await (await mint.mint(await signer.getAddress(), collateralRaw)).wait();
     const erc20 = new ethers.Contract(sauce.tokenAddress, ERC20_MINIMAL_ABI, signer);
     await (await erc20.approve(this.config.loanBookAddress, collateralRaw)).wait();
+
+    // 2. The attacker pushes a manipulated price into the on-chain feed, then immediately asks for $500.
+    const oracle = new ethers.Contract(this.config.mockOracleAddress, MOCK_ORACLE_ABI, signer);
+    const spikeTx = await oracle.setPrice(sauce.tokenAddress, 10n ** 30n);
+    const spikeRc = await spikeTx.wait();
     const reqTx = await loanBook.requestLoan(sauce.tokenAddress, collateralRaw, ethers.parseUnits("500", 6));
     const reqRc = await reqTx.wait();
     const loanId = Number(await loanBook.nextLoanId()) - 1;
@@ -135,5 +143,8 @@ export class DemoActions {
       oracleSpikeTxHash: spikeRc?.hash ?? spikeTx.hash,
       requestLoanTxHash: reqRc?.hash ?? reqTx.hash,
     };
+    } finally {
+      replaySetupUntil = Date.now() + 15_000; // give the underwriting loop (5s poll) first look
+    }
   }
 }

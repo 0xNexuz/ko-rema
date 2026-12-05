@@ -10,7 +10,7 @@ export interface OraclePriceReading {
 }
 
 /** How long a fresh MockOracle write counts as an active attack replay. */
-export const REPLAY_WINDOW_SECONDS = 15 * 60;
+export const REPLAY_WINDOW_SECONDS = 5 * 60;
 
 const COINGECKO_IDS: Record<MarketKey, string> = {
   hbar: "hedera-hashgraph",

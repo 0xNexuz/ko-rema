@@ -11,6 +11,7 @@ import {
   computeLiquidationCapacityUsdc,
 } from "../math/valuation.js";
 import { LoanStore, OnChainLoan } from "./loanStore.js";
+import { replaySetupInProgress } from "../api/demoActions.js";
 
 export interface DefenseCycleReport {
   timestamp: string;
@@ -126,7 +127,12 @@ export class DefenseLoop {
       const writable = this.loanStore.isWritable();
 
       // Circuit breaker: oracle and real sell price split apart.
-      if (writable && state.snapshot.spotDivergenceBps > limit && !state.paused) {
+      if (
+        writable &&
+        state.snapshot.spotDivergenceBps > limit &&
+        !state.paused &&
+        !(key === "sauce" && replaySetupInProgress())
+      ) {
         this.marketData.setPaused(key, true);
         state.snapshot.status = "paused";
         report.circuitBreakersTripped.push(state.def.symbol);
