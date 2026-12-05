@@ -4,6 +4,7 @@ import {
   computeExitQuote,
   computeLiquidationCapacityUsdc,
   evaluateLoanRequest,
+  MIN_OPENING_HEALTH,
   OrderbookLevel,
 } from "../math/valuation.js";
 import { OracleAdapter } from "./oracle.js";
@@ -117,7 +118,8 @@ export class MarketDataService {
     const status: MarketStatus =
       this.isPaused(marketKey) || sampleDecision.manipulationFlagged
         ? "paused"
-        : sampleDecision.effectiveLtvBps < this.config.risk.baseLtvBps - 300
+        : sampleDecision.effectiveLtvBps <
+            Math.min(this.config.risk.baseLtvBps, Math.floor(def.liquidationThresholdBps / MIN_OPENING_HEALTH)) - 300
           ? "tightened"
           : "active";
 
