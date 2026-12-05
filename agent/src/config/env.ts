@@ -120,7 +120,7 @@ export function loadConfig(): AgentConfig {
     geminiModel: process.env.GEMINI_MODEL || "gemini-2.5-flash",
     openaiApiKey: process.env.OPENAI_API_KEY || "",
     openaiModel: process.env.OPENAI_MODEL || "gpt-4o-mini",
-    apiPort: numEnv("AGENT_API_PORT", 4000),
+    apiPort: numEnv("PORT", numEnv("AGENT_API_PORT", 4000)),
     underwritePollMs: numEnv("UNDERWRITE_POLL_MS", 5000),
     defensePollMs: numEnv("DEFENSE_POLL_MS", 15000),
     risk: {
