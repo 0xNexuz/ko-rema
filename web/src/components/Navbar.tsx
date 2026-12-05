@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ShieldCheck, Wallet, LogOut } from "lucide-react";
+import { Wallet, LogOut } from "lucide-react";
 import { useWallet } from "./WalletProvider";
 
 const NAV_ITEMS = [
   { href: "/", label: "Borrow" },
   { href: "/positions", label: "Positions" },
-  { href: "/markets", label: "Markets (ENSv2)" },
-  { href: "/logs", label: "HCS Audit Log" },
+  { href: "/markets", label: "Markets" },
+  { href: "/logs", label: "Audit log" },
 ];
 
 export function Navbar() {
@@ -19,32 +19,30 @@ export function Navbar() {
   const shortAddr = address ? `${address.slice(0, 6)}...${address.slice(-4)}` : null;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-hairline bg-obsidian/90 backdrop-blur">
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
+    <header className="sticky top-0 z-40 border-b-[1.5px] border-ink bg-paper/95 backdrop-blur-sm">
+      <div className="mx-auto flex max-w-[1240px] items-center justify-between gap-3 px-4 py-3 sm:px-8">
         <div className="flex items-center gap-8">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-400">
-              <ShieldCheck className="h-4 w-4" />
-            </div>
-            <div>
-              <div className="text-sm font-semibold tracking-tight text-white">Ko-Rema</div>
-              <div className="text-[10px] uppercase tracking-widest text-slate-400">
-                Exit-Priced Lending
-              </div>
-            </div>
+          <Link href="/" className="group flex items-end gap-3" aria-label="Ko-Rema home">
+            <span className="font-display text-[2rem] uppercase leading-[0.85] tracking-tight transition-colors group-hover:text-signal">
+              Ko—Rema
+            </span>
+            <span className="label hidden pb-0.5 text-ink/70 lg:block">
+              Exit-priced
+              <br />
+              <span className="mt-1 inline-block">lending</span>
+            </span>
           </Link>
 
-          <nav className="hidden items-center gap-1 md:flex">
+          <nav className="hidden items-center md:flex" aria-label="Main">
             {NAV_ITEMS.map((item) => {
               const active = pathname === item.href;
               return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
-                    active
-                      ? "bg-panelElevated text-white"
-                      : "text-slate-400 hover:bg-panel hover:text-slate-200"
+                  aria-current={active ? "page" : undefined}
+                  className={`label relative px-3.5 py-2.5 transition-colors duration-200 ${
+                    active ? "bg-ink text-paper" : "text-ink hover:text-signal"
                   }`}
                 >
                   {item.label}
@@ -55,53 +53,54 @@ export function Navbar() {
         </div>
 
         <div className="flex items-center gap-3">
-          <span className="hidden rounded-full border border-hairline bg-panel px-2.5 py-1 font-mono text-[11px] text-emerald-400 sm:inline-flex items-center gap-1.5">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            Hedera • ko-rema.eth
+          <span className="label hidden items-center gap-2 text-ink lg:inline-flex">
+            <span className="pulse-dot h-2 w-2 bg-signal" />
+            Status : Hedera testnet
           </span>
 
           {address ? (
-            <div className="flex items-center gap-2 rounded-lg border border-hairline bg-panel px-3 py-1.5 text-xs">
-              <span className="text-slate-400">{providerLabel}</span>
-              <span className="font-mono text-white">{shortAddr}</span>
+            <div className="box flex items-center gap-2 px-3 py-2 font-mono text-xs">
+              <span className="hidden text-ink/60 sm:inline">{providerLabel}</span>
+              <span className="font-semibold">{shortAddr}</span>
               <button
                 onClick={disconnect}
                 title="Disconnect wallet"
-                className="ml-1 text-slate-400 hover:text-rose-400"
+                aria-label="Disconnect wallet"
+                className="ml-1 text-ink/70 transition-colors hover:text-signal"
               >
                 <LogOut className="h-3.5 w-3.5" />
               </button>
             </div>
           ) : (
-            <button
-              onClick={connectHashPack}
-              disabled={connecting}
-              className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
-            >
+            <button onClick={connectHashPack} disabled={connecting} className="btn !px-3 !py-2">
               <Wallet className="h-3.5 w-3.5" />
-              {connecting ? "Connecting..." : "Connect HashPack"}
+              {connecting ? "Connecting" : "Connect wallet"}
             </button>
           )}
         </div>
       </div>
 
-      {/* Mobile navigation strip */}
-      <div className="flex items-center gap-1 overflow-x-auto border-t border-hairline px-4 py-2 md:hidden">
+      {/* Phone navigation */}
+      <nav
+        className="flex items-stretch overflow-x-auto border-t-[1.5px] border-ink md:hidden"
+        aria-label="Main"
+      >
         {NAV_ITEMS.map((item) => {
           const active = pathname === item.href;
           return (
             <Link
               key={item.href}
               href={item.href}
-              className={`whitespace-nowrap rounded-md px-3 py-1 text-xs font-medium ${
-                active ? "bg-panelElevated text-white" : "text-slate-400"
+              aria-current={active ? "page" : undefined}
+              className={`label flex-1 whitespace-nowrap border-r-[1.5px] border-ink px-3 py-3 text-center last:border-r-0 ${
+                active ? "bg-ink text-paper" : "text-ink"
               }`}
             >
               {item.label}
             </Link>
           );
         })}
-      </div>
+      </nav>
     </header>
   );
 }

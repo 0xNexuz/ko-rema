@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { RefreshCw, ScrollText } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { fetchLogs, LogEntry } from "@/lib/api";
+import { Notice, PageHeader } from "@/components/ui";
+import { PixelAgent, PixelWindow } from "@/components/art/PixelAgent";
 
 export default function LogsPage() {
   const [logs, setLogs] = useState<LogEntry[]>([]);
@@ -27,83 +29,90 @@ export default function LogsPage() {
   }, [load]);
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold text-white">Hedera Consensus Service (HCS) Audit Log</h1>
-          <p className="mt-1 text-sm text-slate-400">
-            Read directly from Hedera Mirror Node. Every underwriting verdict, AI strategy choice,
-            oracle-divergence alert, ENSv2 write, and liquidation chunk is anchored on HCS before
-            execution.
-          </p>
-        </div>
-        <button
-          onClick={load}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-panel px-3 py-1.5 text-xs text-slate-300 hover:text-white"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          Refresh
-        </button>
-      </div>
+    <div className="space-y-8">
+      <PageHeader
+        code="KR—05"
+        meta="Read from Hedera Mirror Node"
+        title="Audit"
+        outline="log"
+        action={
+          <button onClick={load} className="btn btn-ghost shrink-0 !px-3 !py-2">
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </button>
+        }
+      >
+        Every underwriting verdict, strategy choice, oracle-divergence alert, ENSv2 write and
+        liquidation chunk is written to Hedera Consensus Service (HCS) before it is executed.
+      </PageHeader>
 
       {error && (
-        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+        <Notice tone="warn" title="Could not load the log">
           {error}
-        </div>
+        </Notice>
       )}
 
-      <div className="space-y-3">
-        {loading && logs.length === 0 ? (
-          <div className="rounded-xl border border-hairline bg-panel p-8 text-center text-sm text-slate-500">
-            Querying Hedera Mirror Node HCS topics...
-          </div>
-        ) : logs.length === 0 ? (
-          <div className="rounded-xl border border-hairline bg-panel p-8 text-center text-sm text-slate-500">
-            No HCS messages published on the configured topics yet.
-          </div>
-        ) : (
-          logs.map((entry, idx) => (
-            <div
-              key={`${entry.hcsRef}-${idx}`}
-              className="rounded-xl border border-hairline bg-panel p-4"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <ScrollText className="h-4 w-4 text-emerald-400" />
-                  <span
-                    className={`rounded px-2 py-0.5 font-mono text-[11px] font-semibold ${
-                      entry.record.eventType === "CIRCUIT_BREAKER_TRIPPED"
-                        ? "bg-rose-500/20 text-rose-300"
-                        : entry.record.eventType === "HEALTH_WARNING" ||
-                            entry.record.eventType === "LIQUIDATION_CHUNK"
-                          ? "bg-amber-500/20 text-amber-300"
-                          : "bg-emerald-500/20 text-emerald-300"
-                    }`}
-                  >
-                    {entry.record.eventType}
-                  </span>
-                  <span className="font-mono text-xs text-slate-300">{entry.record.ensName}</span>
+      {logs.length === 0 ? (
+        <div className="blueprint box fade-up flex flex-col items-center gap-5 px-5 py-12 text-center sm:flex-row sm:justify-center sm:text-left">
+          <PixelAgent lens mood="idle" className="h-20 w-auto shrink-0" />
+          <PixelWindow title="HCS topics" className="max-w-md">
+            {loading ? "Querying Hedera Mirror Node..." : "No HCS messages on these topics yet."}
+          </PixelWindow>
+        </div>
+      ) : (
+        <ol className="box bg-paper">
+          {logs.map((entry, idx) => {
+            const tone =
+              entry.record.eventType === "CIRCUIT_BREAKER_TRIPPED"
+                ? "chip-stop"
+                : entry.record.eventType === "HEALTH_WARNING" ||
+                    entry.record.eventType === "LIQUIDATION_CHUNK"
+                  ? "chip-warn"
+                  : "chip-ok";
+            return (
+              <li
+                key={`${entry.hcsRef}-${idx}`}
+                className="fade-up grid gap-x-6 gap-y-3 border-t-[1.5px] border-ink p-4 first:border-t-0 sm:grid-cols-[7rem_1fr] sm:p-5"
+                style={{ ["--d" as string]: `${Math.min(idx, 8) * 50}ms` }}
+              >
+                <div className="flex items-baseline gap-3 sm:block">
+                  <div className="font-display text-4xl leading-none tabular-nums">
+                    {String(entry.sequenceNumber).padStart(3, "0")}
+                  </div>
+                  <div className="label text-ink/65 sm:mt-2">Sequence</div>
                 </div>
 
-                <div className="font-mono text-[11px] text-slate-400">
-                  HCS {entry.hcsRef} • {entry.consensusTimestamp}
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <span className={`chip ${tone}`}>{entry.record.eventType}</span>
+                    <span className="break-all font-mono text-xs">{entry.record.ensName}</span>
+                  </div>
+
+                  <p className="mt-3 max-w-[75ch] text-[15px] leading-relaxed">
+                    {entry.record.rationale}
+                  </p>
+
+                  <div className="mt-3 break-all font-mono text-[11px] text-ink/70">
+                    HCS {entry.hcsRef} / {entry.consensusTimestamp}
+                  </div>
+
+                  <details className="group mt-3">
+                    <summary className="label inline-flex cursor-pointer list-none items-center gap-2 underline decoration-signal decoration-2 underline-offset-4 hover:text-signal [&::-webkit-details-marker]:hidden">
+                      <span className="inline-block transition-transform duration-200 group-open:rotate-90">
+                        ▸
+                      </span>
+                      Inspect HCS payload
+                    </summary>
+                    <pre className="blueprint box fade-in mt-3 overflow-x-auto p-4 font-mono text-[11px] leading-relaxed">
+                      {JSON.stringify(entry.record.payload, null, 2)}
+                    </pre>
+                  </details>
                 </div>
-              </div>
-
-              <p className="mt-2.5 text-sm text-slate-200">{entry.record.rationale}</p>
-
-              <details className="mt-3">
-                <summary className="cursor-pointer font-mono text-[11px] text-slate-500 hover:text-slate-300">
-                  Inspect HCS JSON payload
-                </summary>
-                <pre className="mt-2 overflow-x-auto rounded-lg border border-hairline bg-obsidian p-3 font-mono text-[11px] text-slate-300">
-                  {JSON.stringify(entry.record.payload, null, 2)}
-                </pre>
-              </details>
-            </div>
-          ))
-        )}
-      </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
     </div>
   );
 }
