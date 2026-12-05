@@ -88,11 +88,12 @@ export function createApiServer(deps: {
       if (!j.result) throw new Error("no result");
     };
     const results = await Promise.all([
-      probe("coingecko", () => get("https://api.coingecko.com/api/v3/simple/price?ids=hbarx&vs_currencies=usd")),
       probe("coinbase", () => get("https://api.coinbase.com/v2/prices/HBAR-USD/spot")),
       probe("kucoin", () => get("https://api.kucoin.com/api/v1/market/orderbook/level1?symbol=HBAR-USDT")),
-      probe("defillama", () => get("https://coins.llama.fi/prices/current/coingecko:hbarx")),
-      probe("coinpaprika", () => get("https://api.coinpaprika.com/v1/tickers/sauce-saucerswap")),
+      probe("gate_sauce", () => get("https://api.gateio.ws/api/v4/spot/tickers?currency_pair=SAUCE_USDT")),
+      probe("mexc_sauce", () => get("https://api.mexc.com/api/v3/ticker/price?symbol=SAUCEUSDT")),
+      probe("stader_hbarx_rate", () => get("https://universe.staderlabs.com/hedera/exchangeRate")),
+      probe("defillama_fallback", () => get("https://coins.llama.fi/prices/current/coingecko:hbarx")),
       probe("saucerswap_pools_api", () => get("https://api.saucerswap.finance/v2/pools")),
       probe("saucerswap_orderbook_api", () => get(`${HEDERA_MAINNET_CONTRACTS.saucerSwapV3OrderbookApi}/books`)),
       probe("rpc_thirdweb", () => rpc("https://295.rpc.thirdweb.com")),
