@@ -4,7 +4,7 @@
 
 Ko-Rema is an AI lending agent on Hedera. You deposit HBARX, HBAR or SAUCE and borrow USDC. Before it lends, and while your loan is open, the agent asks one question every lender skips: **is this price real?** It checks the exchanges, the real SaucerSwap sell quote for your exact size, and what it would cost someone to fake the price, then acts differently depending on the answer.
 
-**[Try to fool it →](https://korema.vercel.app/lab)** Five attacks and crashes, decided live by the agent next to what a naive lender does.
+**[Try to fool it →](https://korema.vercel.app/lab)** Six attacks and market events, decided live by the agent next to what a naive lender does.
 
 **Live app:** [korema.vercel.app](https://korema.vercel.app) · **Repository:** [0xNexuz/ko-rema](https://github.com/0xNexuz/ko-rema) · **Agent status:** [ko-rema-agent.onrender.com/health](https://ko-rema-agent.onrender.com/health)
 
@@ -32,6 +32,7 @@ Ko-Rema asks a different question: *"if I had to sell this collateral right now,
 | Pumped SaucerSwap pool | The pool jumps, the exchanges don't | Lends against the pumped price | **Refuses and pauses the market** |
 | Everything faked at once by a funded attacker | Every price agrees | Lends against it | **Lends only what is cheaper than faking the price.** It measures live what it would cost to push the pool and every exchange book far enough to profit (SAUCE today: about $7,500; HBAR and HBARX: over $1M) and keeps total lending in the market under half of that |
 | Pool dumped to force liquidations | The pool crashes 45%, the exchanges don't, the loan is still safe at the exchange price | Sells the collateral into the crash, handing it to the attacker cheap | **Holds.** The one time it overrules its own liquidation rule, inside limits from its rulebook (30 minutes, exchange health above 1.05, re-checked every 3 minutes) |
+| HBARX trades below what it redeems for | HBARX is 28% under its Stader redemption value on SaucerSwap, HBAR itself is flat | Sells the HBARX at the discount, the borrower eats it | **Holds.** HBARX has a second exit: Stader redeems it for HBAR in about a day. A discount to that is a depeg, not a loss |
 | Real crash | Pool and exchanges fall together | Dumps everything at once | **Liquidates in chunks** sized to live SaucerSwap depth |
 
 Each row is a button on the [Lab page](https://korema.vercel.app/lab): it takes today's live market, changes one thing, and runs the agent's real code and model. The first row also runs for real on Hedera testnet from the Borrow page.
