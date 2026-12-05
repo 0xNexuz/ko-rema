@@ -57,3 +57,5 @@ services:
         value: glm-4.5-flash
       - key: GLM_BASE_URL
         value: https://api.z.ai/api/paas/v4/chat/completions
+      - key: DEFENSE_POLL_MS
+        value: "60000"

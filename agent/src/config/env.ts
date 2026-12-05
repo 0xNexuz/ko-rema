@@ -122,7 +122,7 @@ export function loadConfig(): AgentConfig {
     openaiModel: process.env.OPENAI_MODEL || "gpt-4o-mini",
     apiPort: numEnv("PORT", numEnv("AGENT_API_PORT", 4000)),
     underwritePollMs: numEnv("UNDERWRITE_POLL_MS", 5000),
-    defensePollMs: numEnv("DEFENSE_POLL_MS", 15000),
+    defensePollMs: numEnv("DEFENSE_POLL_MS", 60000),
     risk: {
       maxDivergenceBps: numEnv("MAX_DIVERGENCE_BPS", 1500),
       maxSlippageBps: numEnv("MAX_SLIPPAGE_BPS", 300),

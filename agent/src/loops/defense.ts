@@ -26,12 +26,36 @@ export interface DefenseCycleReport {
   circuitBreakersTripped: string[];
 }
 
+interface PublishedRiskBaseline {
+  status: string;
+  haircutBps: number;
+  maxLtvBps: number;
+  capacityUsdc: number;
+  loanbook: string;
+  hcsTopic: string;
+}
+
+const ENS_HAIRCUT_DEADBAND_BPS = 50; // 0.50%
+const ENS_LTV_DEADBAND_BPS = 100; // 1.00%
+const ENS_CAPACITY_DEADBAND_RATIO = 0.05; // 5%
+
+function parsePercentToBps(raw: string): number {
+  const n = Number(String(raw).replace(/[^0-9.\-]/g, ""));
+  return Number.isFinite(n) ? Math.round(n * 100) : 0;
+}
+
+function parseUsdNumber(raw: string): number {
+  const n = Number(String(raw).replace(/[^0-9.\-]/g, ""));
+  return Number.isFinite(n) ? n : 0;
+}
+
 /**
  * Loop 2 — Continuous Market Defense, Live ENSv2 Publishing & Chunked Liquidation.
  */
 export class DefenseLoop {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
+  private readonly ensBaselines = new Map<MarketKey, PublishedRiskBaseline>();
 
   constructor(
     private readonly config: AgentConfig,
@@ -40,6 +64,23 @@ export class DefenseLoop {
     private readonly ens: EnsV2Adapter,
     private readonly loanStore: LoanStore
   ) {}
+
+  private shouldPublishEnsUpdate(
+    prev: PublishedRiskBaseline | undefined,
+    next: PublishedRiskBaseline
+  ): boolean {
+    if (!prev) return true;
+    if (prev.status !== next.status) return true;
+    if (prev.loanbook.toLowerCase() !== next.loanbook.toLowerCase()) return true;
+    if (prev.hcsTopic !== next.hcsTopic) return true;
+    if (Math.abs(next.haircutBps - prev.haircutBps) >= ENS_HAIRCUT_DEADBAND_BPS) return true;
+    if (Math.abs(next.maxLtvBps - prev.maxLtvBps) >= ENS_LTV_DEADBAND_BPS) return true;
+    const denom = Math.max(prev.capacityUsdc, 1);
+    if (Math.abs(next.capacityUsdc - prev.capacityUsdc) / denom >= ENS_CAPACITY_DEADBAND_RATIO) {
+      return true;
+    }
+    return false;
+  }
 
   async runCycle(): Promise<DefenseCycleReport> {
     const report: DefenseCycleReport = {
@@ -88,41 +129,71 @@ export class DefenseLoop {
         await tx.wait();
       }
 
-      // D2: Publish updated ENSv2 risk records whenever depth/LTV/status shifts
+      // D2: Publish updated ENSv2 risk records ONLY on meaningful regime shifts (deadband prevents gas/HCS spam)
       if (this.ens.isWritable()) {
-        const ensRes = await this.ens.publishMarketRecords({
-          ensName: state.def.ensName,
+        if (!this.ensBaselines.has(key)) {
+          try {
+            const onChain = await this.ens.readMarketRecords(state.def.ensName);
+            this.ensBaselines.set(key, {
+              status: onChain.status,
+              haircutBps: parsePercentToBps(onChain.haircut),
+              maxLtvBps: parsePercentToBps(onChain.maxLTV),
+              capacityUsdc: parseUsdNumber(onChain.capacity),
+              loanbook: onChain.loanbook,
+              hcsTopic: onChain.hcsTopic,
+            });
+          } catch {
+            // If first read fails, allow publish to establish baseline
+          }
+        }
+
+        const effectiveLtvBps = state.snapshot.status === "paused" ? 0 : state.snapshot.maxLtvBps;
+        const nextBaseline: PublishedRiskBaseline = {
+          status: state.snapshot.status,
+          haircutBps: state.snapshot.haircutBps,
+          maxLtvBps: effectiveLtvBps,
+          capacityUsdc: Math.round(state.snapshot.liquidationCapacityUsdc),
           loanbook: this.config.loanBookAddress,
           hcsTopic: state.def.hcsTopicId,
-          haircut: `${(state.snapshot.haircutBps / 100).toFixed(2)}%`,
-          maxLTV:
-            state.snapshot.status === "paused"
-              ? "0%"
-              : `${(state.snapshot.maxLtvBps / 100).toFixed(1)}%`,
-          capacity: `$${Math.round(state.snapshot.liquidationCapacityUsdc).toLocaleString("en-US")}`,
-          status: state.snapshot.status,
-        });
+        };
 
-        if (ensRes) {
-          report.ensUpdates.push({
-            ensName: ensRes.ensName,
-            updatedKeys: ensRes.updatedKeys,
-            txHash: ensRes.txHash,
-          });
-          await this.hcs.publish(state.def.hcsTopicId, {
-            protocol: "ko-rema",
-            version: "1.0",
-            eventType: "ENS_RECORD_UPDATED",
-            market: state.def.symbol,
+        if (this.shouldPublishEnsUpdate(this.ensBaselines.get(key), nextBaseline)) {
+          const ensRes = await this.ens.publishMarketRecords({
             ensName: state.def.ensName,
-            timestamp: new Date().toISOString(),
-            payload: {
-              updatedKeys: ensRes.updatedKeys,
-              records: ensRes.records,
-              txHash: ensRes.txHash,
-            },
-            rationale: `Published live ENSv2 risk records to ${state.def.ensName} (${ensRes.updatedKeys.join(", ")}): haircut=${ensRes.records.haircut}, maxLTV=${ensRes.records.maxLTV}, capacity=${ensRes.records.capacity}, status=${ensRes.records.status}.`,
+            loanbook: nextBaseline.loanbook,
+            hcsTopic: nextBaseline.hcsTopic,
+            haircut: `${(nextBaseline.haircutBps / 100).toFixed(2)}%`,
+            maxLTV:
+              nextBaseline.status === "paused"
+                ? "0%"
+                : `${(nextBaseline.maxLtvBps / 100).toFixed(1)}%`,
+            capacity: `$${nextBaseline.capacityUsdc.toLocaleString("en-US")}`,
+            status: state.snapshot.status,
           });
+
+          this.ensBaselines.set(key, nextBaseline);
+
+          if (ensRes) {
+            report.ensUpdates.push({
+              ensName: ensRes.ensName,
+              updatedKeys: ensRes.updatedKeys,
+              txHash: ensRes.txHash,
+            });
+            await this.hcs.publish(state.def.hcsTopicId, {
+              protocol: "ko-rema",
+              version: "1.0",
+              eventType: "ENS_RECORD_UPDATED",
+              market: state.def.symbol,
+              ensName: state.def.ensName,
+              timestamp: new Date().toISOString(),
+              payload: {
+                updatedKeys: ensRes.updatedKeys,
+                records: ensRes.records,
+                txHash: ensRes.txHash,
+              },
+              rationale: `Published live ENSv2 risk records to ${state.def.ensName} (${ensRes.updatedKeys.join(", ")}): haircut=${ensRes.records.haircut}, maxLTV=${ensRes.records.maxLTV}, capacity=${ensRes.records.capacity}, status=${ensRes.records.status}.`,
+            });
+          }
         }
       }
     }
