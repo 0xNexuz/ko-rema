@@ -73,50 +73,82 @@ export class OracleAdapter {
   }
 
   async getIndependentPrice(marketKey: MarketKey): Promise<OraclePriceReading> {
-    const prices = await this.fetchCoinGecko();
+    const prices = await this.fetchCoinGecko().catch(() => ({}) as Record<string, { usd: number; at: number }>);
     const cg = prices[COINGECKO_IDS[marketKey]];
+    const now = Math.floor(Date.now() / 1000);
+    const valid = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0;
 
     if (marketKey === "hbar") {
-      const coinbase = await this.fetchCoinbaseHbar().catch(() => null);
-      const readings = [cg?.usd, coinbase].filter(
-        (v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0
-      );
-      if (readings.length === 0) throw new Error("No independent HBAR price available");
-      const priceUsd =
-        readings.length === 2 ? (readings[0] + readings[1]) / 2 : readings[0];
+      const [coinbase, kucoin] = await Promise.all([
+        this.fetchCoinbaseHbar().catch(() => null),
+        this.fetchKucoinHbar().catch(() => null),
+      ]);
+      const named: Array<[string, number]> = [];
+      if (valid(coinbase)) named.push(["Coinbase", coinbase]);
+      if (valid(kucoin)) named.push(["KuCoin", kucoin]);
+      if (valid(cg?.usd)) named.push(["CoinGecko", cg!.usd]);
+      if (named.length === 0) throw new Error("No independent HBAR price available");
+      const sorted = named.map(([, v]) => v).sort((a, b) => a - b);
+      const mid = Math.floor(sorted.length / 2);
+      const priceUsd = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
       return {
         priceUsd,
-        source:
-          readings.length === 2
-            ? "Independent: Coinbase HBAR-USD + CoinGecko aggregate (median)"
-            : coinbase
-              ? "Independent: Coinbase HBAR-USD"
-              : "Independent: CoinGecko aggregate",
-        updatedAt: cg?.at ?? Math.floor(Date.now() / 1000),
+        source: `Independent: median of ${named.map(([n]) => n).join(", ")}`,
+        updatedAt: now,
         replayActive: false,
       };
     }
 
-    if (!cg || !(cg.usd > 0)) {
-      throw new Error(`No independent price available for ${marketKey}`);
+    if (valid(cg?.usd)) {
+      return {
+        priceUsd: cg!.usd,
+        source: `Independent: CoinGecko aggregate (${COINGECKO_IDS[marketKey]})`,
+        updatedAt: cg!.at,
+        replayActive: false,
+      };
     }
-    return {
-      priceUsd: cg.usd,
-      source: `Independent: CoinGecko aggregate (${COINGECKO_IDS[marketKey]})`,
-      updatedAt: cg.at,
-      replayActive: false,
-    };
+    if (marketKey === "sauce") {
+      const paprika = await this.fetchPaprika("sauce-saucerswap").catch(() => null);
+      if (valid(paprika)) {
+        return { priceUsd: paprika, source: "Independent: CoinPaprika (sauce-saucerswap)", updatedAt: now, replayActive: false };
+      }
+    }
+    throw new Error(`No independent price available for ${marketKey}`);
+  }
+
+  private async fetchKucoinHbar(): Promise<number> {
+    const res = await fetch("https://api.kucoin.com/api/v1/market/orderbook/level1?symbol=HBAR-USDT", {
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) throw new Error(`KuCoin HTTP ${res.status}`);
+    const json = (await res.json()) as { data?: { price?: string } };
+    const usd = Number(json.data?.price);
+    if (!(usd > 0)) throw new Error("KuCoin returned no HBAR price");
+    return usd;
+  }
+
+  private paprikaCache = new Map<string, { fetchedAt: number; usd: number }>();
+  private async fetchPaprika(id: string): Promise<number> {
+    const hit = this.paprikaCache.get(id);
+    if (hit && Date.now() - hit.fetchedAt < 120_000) return hit.usd;
+    const res = await fetch(`https://api.coinpaprika.com/v1/tickers/${id}`, { signal: AbortSignal.timeout(8_000) });
+    if (!res.ok) throw new Error(`CoinPaprika HTTP ${res.status}`);
+    const json = (await res.json()) as { quotes?: { USD?: { price?: number } } };
+    const usd = Number(json.quotes?.USD?.price);
+    if (!(usd > 0)) throw new Error("CoinPaprika returned no price");
+    this.paprikaCache.set(id, { fetchedAt: Date.now(), usd });
+    return usd;
   }
 
   private async fetchCoinGecko(): Promise<Record<string, { usd: number; at: number }>> {
-    if (this.cache && Date.now() - this.cache.fetchedAt < 60_000) return this.cache.prices;
+    if (this.cache && Date.now() - this.cache.fetchedAt < 90_000) return this.cache.prices;
     if (this.inFlight) return this.inFlight;
     this.inFlight = (async () => {
       try {
         const ids = Object.values(COINGECKO_IDS).join(",");
         const res = await fetch(
           `https://api.coingecko.com/api/v3/simple/price?ids=${ids}&vs_currencies=usd&include_last_updated_at=true`,
-          { signal: AbortSignal.timeout(10_000) }
+          { signal: AbortSignal.timeout(10_000), headers: { accept: "application/json", "user-agent": "ko-rema-agent/1.0" } }
         );
         if (!res.ok) throw new Error(`CoinGecko HTTP ${res.status}`);
         const json = (await res.json()) as Record<string, { usd?: number; last_updated_at?: number }>;
@@ -129,8 +161,8 @@ export class OracleAdapter {
         this.cache = { fetchedAt: Date.now(), prices };
         return prices;
       } catch (err) {
-        // Serve the last good reading for up to 10 minutes if CoinGecko rate limits us.
-        if (this.cache && Date.now() - this.cache.fetchedAt < 10 * 60_000) return this.cache.prices;
+        // Serve the last good reading for up to 30 minutes if CoinGecko rate limits us.
+        if (this.cache && Date.now() - this.cache.fetchedAt < 30 * 60_000) return this.cache.prices;
         throw err;
       } finally {
         this.inFlight = null;
