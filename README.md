@@ -6,7 +6,7 @@ Ko-Rema is an AI lending agent on Hedera. You deposit a token as collateral and 
 
 **Live app:** [korema.vercel.app](https://korema.vercel.app) · **Repository:** [0xNexuz/ko-rema](https://github.com/0xNexuz/ko-rema) · **Agent status:** [ko-rema-agent.onrender.com/health](https://ko-rema-agent.onrender.com/health)
 
-Built for [ETHGlobal Agentic Markets](https://ethglobal.com/events/agenticmarkets) on **Hedera** (Smartest DeFi Agent) and **ENS** (ENSv2).
+Built for [ETHGlobal Agentic Markets](https://ethglobal.com/events/agenticmarkets). Prize tracks: **Hedera, Smartest DeFi Agent** and **ENS, Best Integration of AI Agents with ENSv2**.
 
 ![Ko-Rema home page](docs/images/hero.jpg)
 
@@ -70,14 +70,15 @@ Everything below ran on Hedera testnet and can be checked on HashScan.
 
 ## Sponsor technology
 
-### Hedera — Smartest DeFi Agent
+### Hedera: Smartest DeFi Agent
 
 | What the track asks for | Where Ko-Rema does it |
 |---|---|
-| An agent that decides and executes DeFi actions | Approves, rejects, pauses and liquidates through [`LoanBook.sol`](contracts/contracts/LoanBook.sol) on Hedera testnet. Only the agent can approve, reject and liquidate; pausing is limited to the agent and the owner. |
-| Reacts to live data | Reads SaucerSwap V2 pools and the V3 order book, an oracle price and the Hedera Mirror Node on every decision. |
-| Guardrails | The fixed safety rules above, enforced in code before every action. |
-| A decision trail | Every verdict is posted to **Hedera Consensus Service (HCS)** before it is executed: [agent](https://hashscan.io/testnet/topic/0.0.11742470), [HBARX](https://hashscan.io/testnet/topic/0.0.11742471), [HBAR](https://hashscan.io/testnet/topic/0.0.11742472), [SAUCE](https://hashscan.io/testnet/topic/0.0.11742474). |
+| An AI agent that decides on and executes a DeFi action on Hedera | The agent approves, rejects, pauses and liquidates loans through [`LoanBook.sol`](contracts/contracts/LoanBook.sol) on Hedera testnet. Only the agent can approve, reject and liquidate. See [Proof it works](#proof-it-works). |
+| A README covering setup, architecture and how the agent decides | [Run it](#run-it), [the diagram](#for-developers) and [How the agent decides](#how-the-agent-decides). |
+| *Extra:* reacts to live data | Every decision reads live SaucerSwap V2 pools, the V3 order book and an oracle price. |
+| *Extra:* guardrails | The fixed safety rules, including a hard cap per loan, are enforced in code before every action. |
+| *Extra:* useful decision audit trail on HCS | Each verdict and its reasoning is posted to **Hedera Consensus Service** before it is executed: [agent](https://hashscan.io/testnet/topic/0.0.11742470), [HBARX](https://hashscan.io/testnet/topic/0.0.11742471), [HBAR](https://hashscan.io/testnet/topic/0.0.11742472), [SAUCE](https://hashscan.io/testnet/topic/0.0.11742474). The app's Audit log page reads it back. |
 
 Hedera pieces used:
 
@@ -87,14 +88,19 @@ Hedera pieces used:
 - **Mirror Node** is where the app reads the log history from.
 - **SaucerSwap**, Hedera's main exchange, is both the price check and the place collateral is sold.
 
-### ENS — ENSv2
+### ENS: Best Integration of AI Agents with ENSv2
 
-ENS gives the agent a public name and a public record, and acts as the app's off switch.
+ENS gives the agent a public name and track record, and acts as the app's off switch.
 
-- **`agent.ko-rema.eth`** is the agent's identity. Its text records hold its Hedera account, its log topic, loans underwritten, attacks blocked, bad debt and the AI model in use.
-- **`hbarx.ko-rema.eth`, `hbar.ko-rema.eth`, `sauce.ko-rema.eth`** hold each market's live risk settings: haircut, maximum loan-to-value, capacity and status.
-- **Scoped permission (Enhanced Access Control).** The agent's key holds only `ROLE_SET_TEXT`. It can update those records and nothing else; it cannot move the names or change addresses, and the admin can revoke it in one transaction.
-- **Circuit breaker.** The website reads the market's `status` record straight from ENSv2 in the browser ([`web/src/lib/ensv2.ts`](web/src/lib/ensv2.ts)). When the agent sets `status=paused`, borrowing is disabled in the app even if our own server is down.
+| What the track asks for | Where Ko-Rema does it |
+|---|---|
+| ENS clearly improves the agent's identity or discoverability | **`agent.ko-rema.eth`** is the agent's public profile. Its text records hold its Hedera account, its log topic, loans underwritten, attacks blocked, bad debt and the AI model in use. The app finds the `LoanBook` contract address through ENS as well. |
+| Names registered on Sepolia or Mainnet, and they resolve | `agent`, `hbarx`, `hbar` and `sauce` under `ko-rema.eth` on Sepolia, resolved through ENSv2's `UniversalResolverV2`. |
+| Agents managed as a subtree of your namespace | One subname for the agent and one per market. Each market name holds that market's live risk settings: haircut, maximum loan-to-value, capacity and status. |
+| Enhanced Access Control to delegate specific records | The agent's key holds only `ROLE_SET_TEXT`. It can update those text records and nothing else; it cannot move the names or change addresses, and the admin can revoke it in one transaction. |
+| A working live demo with no hard-coded values | [korema.vercel.app](https://korema.vercel.app) reads these records straight from ENSv2 in the browser ([`web/src/lib/ensv2.ts`](web/src/lib/ensv2.ts)). |
+
+**The circuit breaker.** When the agent sets a market's `status` record to `paused`, the app disables borrowing for that market by reading ENS directly, even if our own server is down.
 
 ![Markets page showing ENSv2 records](docs/images/markets.jpg)
 
