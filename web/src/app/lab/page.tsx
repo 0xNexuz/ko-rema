@@ -92,7 +92,7 @@ export default function LabPage() {
       </section>
 
       <section className="space-y-6">
-        <h2 className="font-display text-3xl uppercase leading-none">Five ways to fool a lender</h2>
+        <h2 className="font-display text-3xl uppercase leading-none">Six ways to fool a lender</h2>
         {scenarios.length === 0 && !error && (
           <p className="font-mono text-sm text-ink/70">Loading scenarios...</p>
         )}

@@ -93,6 +93,7 @@ export default function BorrowPage() {
         marketKey,
         collateralAmount: col,
         requestedUsdc: req,
+        borrower: address ?? undefined,
       });
       setDecision(res.decision);
       setApiError(null);
@@ -102,7 +103,7 @@ export default function BorrowPage() {
     } finally {
       setLoadingQuote(false);
     }
-  }, [marketKey, collateralAmount, requestedUsdc]);
+  }, [marketKey, collateralAmount, requestedUsdc, address]);
 
   useEffect(() => {
     loadDirectEns();
@@ -545,6 +546,18 @@ export default function BorrowPage() {
                 {decision.strategy && (
                   <div className="mt-4 font-mono text-[11px] text-white/80">
                     Strategy: {decision.strategy.strategyAction} ({decision.strategy.modelUsed})
+                  </div>
+                )}
+                {decision.borrowerCredit && (
+                  <div className="mt-1 font-mono text-[11px] text-white/80">
+                    Your credit name {decision.borrowerCredit.name}: {decision.borrowerCredit.tier}
+                    {decision.borrowerCredit.adjustBps !== 0 &&
+                      ` (${decision.borrowerCredit.adjustBps > 0 ? "+" : ""}${(decision.borrowerCredit.adjustBps / 100).toFixed(1)}% LTV)`}
+                  </div>
+                )}
+                {typeof decision.attackCostUsdc === "number" && (
+                  <div className="mt-1 font-mono text-[11px] text-white/80">
+                    Cost to fake this price right now: ${Math.round(decision.attackCostUsdc).toLocaleString("en-US")}
                   </div>
                 )}
                 {decision.explanation && (

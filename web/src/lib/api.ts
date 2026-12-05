@@ -60,6 +60,7 @@ export function fetchQuote(payload: {
   marketKey: MarketKey;
   collateralAmount: number;
   requestedUsdc: number;
+  borrower?: string;
 }) {
   return apiFetch<{ decision: ValuationDecision }>("/api/quote", {
     method: "POST",

@@ -11,6 +11,7 @@ const NAV_ITEMS = [
   { href: "/lab", label: "Lab" },
   { href: "/positions", label: "Positions" },
   { href: "/markets", label: "Markets" },
+  { href: "/agent", label: "Agent" },
   { href: "/logs", label: "Audit log" },
 ];
 
