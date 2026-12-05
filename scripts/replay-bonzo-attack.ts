@@ -1,5 +1,10 @@
 import { ethers } from "ethers";
-import { ERC20_MINIMAL_ABI, LOAN_BOOK_ABI, MOCK_ORACLE_ABI } from "@ko-rema/shared";
+import {
+  ERC20_MINIMAL_ABI,
+  HEDERA_MAINNET_CONTRACTS,
+  LOAN_BOOK_ABI,
+  MOCK_ORACLE_ABI,
+} from "@ko-rema/shared";
 import { loadConfig } from "../agent/src/config/env.js";
 import { EnsV2Adapter } from "../agent/src/adapters/ensv2.js";
 import { HcsPublisher } from "../agent/src/adapters/hcs.js";
@@ -49,26 +54,51 @@ async function main() {
   console.log("=== KO-REMA TESTNET REPLAY: JULY 11, 2026 BONZO FINANCE EXPLOIT VECTOR ===\n");
   console.log("[Label] Network: Hedera Testnet (MockOracle used strictly to reproduce exploit)\n");
 
-  // Step 1: Spike MockOracle SAUCE price to 1e30 (matching Bonzo Supra verifier exploit)
+  // Step 1 & 2: Spike MockOracle to 1e30 and submit (or resume existing PENDING) 250 SAUCE -> $500 USDC exploit loan
   const exploitPriceE8 = 10n ** 30n;
-  console.log("[1] Spiking testnet MockOracle SAUCE price to 1e30...");
-  const spikeTx = await mockOracle.setPrice(sauceToken, exploitPriceE8);
-  const spikeRc = await spikeTx.wait();
-  console.log(`    MockOracle spike tx: ${spikeRc?.hash ?? spikeTx.hash}`);
+  const [currentPriceE8] = await mockOracle.getPrice(sauceToken);
+  if (BigInt(currentPriceE8) !== exploitPriceE8) {
+    console.log("[1] Spiking testnet MockOracle SAUCE price to 1e30...");
+    const spikeTx = await mockOracle.setPrice(sauceToken, exploitPriceE8);
+    const spikeRc = await spikeTx.wait();
+    console.log(`    MockOracle spike tx: ${spikeRc?.hash ?? spikeTx.hash}`);
+  } else {
+    console.log("[1] Testnet MockOracle SAUCE price already spiked at 1e30.");
+  }
 
-  // Step 2: Attacker deposits 250 SAUCE (~$3 real value) and requests $500 USDC
-  const collateralRaw = ethers.parseUnits("250", config.markets.sauce.decimals);
-  const requestedUsdcRaw = ethers.parseUnits("500", 6);
-  await (await sauceErc20.approve(config.loanBookAddress, collateralRaw)).wait();
-  const reqTx = await loanBook.requestLoan(sauceToken, collateralRaw, requestedUsdcRaw);
-  const reqRc = await reqTx.wait();
-  const loanId = Number(await loanBook.nextLoanId()) - 1;
-  console.log(`[2] Attacker submitted Loan #${loanId} (250 SAUCE -> $500 USDC) tx: ${reqRc?.hash ?? reqTx.hash}`);
+  let loanId = Number(await loanBook.nextLoanId()) - 1;
+  let existingPending = false;
+  if (loanId >= 1) {
+    const latest = await loanBook.getLoan(loanId);
+    if (
+      Number(latest.status) === 1 &&
+      String(latest.collateralToken).toLowerCase() === sauceToken.toLowerCase()
+    ) {
+      existingPending = true;
+      console.log(`[2] Resuming existing PENDING exploit Loan #${loanId} (250 SAUCE -> $500 USDC)...`);
+    }
+  }
 
-  // Step 3: Run Ko-Rema Autonomous Loop 1 against live testnet request
+  if (!existingPending) {
+    const collateralRaw = ethers.parseUnits("250", config.markets.sauce.decimals);
+    const requestedUsdcRaw = ethers.parseUnits("500", 6);
+    await (await sauceErc20.approve(config.loanBookAddress, collateralRaw)).wait();
+    const reqTx = await loanBook.requestLoan(sauceToken, collateralRaw, requestedUsdcRaw);
+    const reqRc = await reqTx.wait();
+    loanId = Number(await loanBook.nextLoanId()) - 1;
+    console.log(
+      `[2] Attacker submitted Loan #${loanId} (250 SAUCE -> $500 USDC) tx: ${reqRc?.hash ?? reqTx.hash}`
+    );
+  }
+
+  // Step 3: Run Ko-Rema Autonomous Loop 1 against live testnet request using REAL Mainnet SaucerSwap liquidity
   const ensChainId = config.ensNetwork === "mainnet" ? 1 : 11155111;
-  const v2 = new SaucerSwapV2Adapter(config.hederaRpcUrl, config.saucerSwapV2QuoterAddress, 296);
-  const v3 = new SaucerSwapV3Adapter(config.saucerSwapV3OrderbookApi);
+  const v2 = new SaucerSwapV2Adapter(
+    HEDERA_MAINNET_CONTRACTS.rpcUrl,
+    HEDERA_MAINNET_CONTRACTS.saucerSwapV2QuoterAddress,
+    295
+  );
+  const v3 = new SaucerSwapV3Adapter(HEDERA_MAINNET_CONTRACTS.saucerSwapV3OrderbookApi);
   const oracle = new OracleAdapter(config.hederaRpcUrl, config.mockOracleAddress, 296);
   const hcs = new HcsPublisher("testnet", config.hederaAccountId, config.hederaPrivateKey);
   const ens = new EnsV2Adapter({
@@ -100,6 +130,7 @@ async function main() {
   console.log("ENSv2 Market Tx  :", res.ensMarketTxHash);
   console.log("ENSv2 Agent Tx   :", res.ensAgentTxHash);
   console.log("Strategy Note    :", res.decision.explanation);
+  hcs.close();
 }
 
 main().catch((err) => {

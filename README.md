@@ -97,16 +97,31 @@ npm --workspace=agent run demo:attack
 
 ## Live On-Chain Deployments & Verification Links
 
-### Hedera Testnet (Live)
+### Hedera Testnet (Live Contracts, Loans & Exploit Defense)
 - **`LoanBook.sol`:** [`0xb63C3a8103E3a28bc74E030868b440Ffc3328Df7`](https://hashscan.io/testnet/contract/0xb63C3a8103E3a28bc74E030868b440Ffc3328Df7) (Entity `0.0.11742590`)
-- **`MockOracle.sol` (Testnet Exploit Replay Only):** [`0x0f7E50a59FF4DCEA4939e56852AAb6B61a26474C`](https://hashscan.io/testnet/contract/0x0f7E50a59FF4DCEA4939e56852AAb6B61a26474C)
-- **HCS Topics:**
+- **`MockOracle.sol` *(Testnet Exploit Replay Only)*:** [`0x0f7E50a59FF4DCEA4939e56852AAb6B61a26474C`](https://hashscan.io/testnet/contract/0x0f7E50a59FF4DCEA4939e56852AAb6B61a26474C)
+- **Liquidity Funded (`2,000 tUSDC`):** [`0x287577fb7f476a84866d3f82589c3e5f1ef0167f0dfafc8b3c30189bb412b0fe`](https://hashscan.io/testnet/transaction/0x287577fb7f476a84866d3f82589c3e5f1ef0167f0dfafc8b3c30189bb412b0fe)
+- **Live Underwritten Loan #1 (`2,000 tHBARX → $60 tUSDC`, GLM AI Strategy + Guardrail):**
+  - Request: [`0xb4b75bfd56bbf2218516a63092b841e970516d80e5636bcff88c75fa5f933ea3`](https://hashscan.io/testnet/transaction/0xb4b75bfd56bbf2218516a63092b841e970516d80e5636bcff88c75fa5f933ea3)
+  - Agent Approval (`hcsRef: 0.0.11742471#1`): [`0xd8a84769ca454b86b6d788c388ba81355c5851d80195ed413b67b76ac2150f31`](https://hashscan.io/testnet/transaction/0xd8a84769ca454b86b6d788c388ba81355c5851d80195ed413b67b76ac2150f31)
+- **Live July 11, 2026 Bonzo Finance Exploit Replay (`250 tSAUCE`, `1e30` Oracle Spike Refused & Paused):**
+  - Testnet `MockOracle` `1e30` Spike: [`0x515a7221ae798ae74a3dc809a95e1728907b5748e8eda0d0b123f0a2f2c77891`](https://hashscan.io/testnet/transaction/0x515a7221ae798ae74a3dc809a95e1728907b5748e8eda0d0b123f0a2f2c77891)
+  - Exploit Borrow Attempt (`Loan #2`): [`0x567e2116dc978d0c63b0f65f56854a002de9e4f774eb3faf40b815a8069f2bf3`](https://hashscan.io/testnet/transaction/0x567e2116dc978d0c63b0f65f56854a002de9e4f774eb3faf40b815a8069f2bf3)
+  - Live HCS Circuit-Breaker Proof: [`0.0.11742474#1`](https://hashscan.io/testnet/topic/0.0.11742474) (`exitQuoteUsdc: $1.7568` vs `oracleValueUsdc: 2.5e24` → `Loan #2 REJECTED`, `SAUCE` market paused on-chain)
+- **Live HCS Audit Topics:**
   - `agent.ko-rema.eth`: [`0.0.11742470`](https://hashscan.io/testnet/topic/0.0.11742470)
   - `hbarx.ko-rema.eth`: [`0.0.11742471`](https://hashscan.io/testnet/topic/0.0.11742471)
   - `hbar.ko-rema.eth`: [`0.0.11742472`](https://hashscan.io/testnet/topic/0.0.11742472)
   - `sauce.ko-rema.eth`: [`0.0.11742474`](https://hashscan.io/testnet/topic/0.0.11742474)
-- **Full Manifest:** [`contracts/deployments.hederaTestnet.json`](contracts/deployments.hederaTestnet.json)
 
-### Hedera Mainnet & ENSv2
-- **Hedera Mainnet `LoanBook`:** Pending mainnet deployment
-- **ENSv2 (`ko-rema.eth` on Sepolia):** Pending Sepolia ETH funding for `setup:ensv2`
+### Ethereum Sepolia ENSv2 + Enhanced Access Control (Live)
+- **Canonical `VerifiableFactory`:** [`0xDa70306C98E97eCe36F997a21368e53298572991`](https://sepolia.etherscan.io/address/0xDa70306C98E97eCe36F997a21368e53298572991)
+- **Canonical `PermissionedResolver` Implementation:** [`0x115eb53F0c60696633855F90b138178Fb40b2b2C`](https://sepolia.etherscan.io/address/0x115eb53F0c60696633855F90b138178Fb40b2b2C)
+- **Ko-Rema `PermissionedResolver` Proxy:** [`0xFA186074fB0A05e89E812e87a9284aDb1ACA99E9`](https://sepolia.etherscan.io/address/0xFA186074fB0A05e89E812e87a9284aDb1ACA99E9) (deploy tx [`0x51e9c65a...`](https://sepolia.etherscan.io/tx/0x51e9c65a29398d8a5792de107b1c6b0d6ae458cf3963a842ee9974a177f0cb29))
+- **EAC Permission Boundary Verified On-Chain:** Agent signer `0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4` holds **ONLY `ROLE_SET_TEXT` (`16`)** — `setAddress()` reverts on-chain.
+- **Live Scoped Agent ENSv2 Updates:**
+  - `agent.ko-rema.eth` (`loansUnderwritten=1`, `attacksBlocked=1`, `badDebtUsdc=0.00`): [`0x6dd0911a...`](https://sepolia.etherscan.io/tx/0x6dd0911a987ee3e594a2b9ad055741d2825bea26135a7a63462c212ac56cf673)
+  - `hbarx.ko-rema.eth` (`capacity=$6,694`, `maxLTV=70.0%`, `status=active`): [`0x33f1b279...`](https://sepolia.etherscan.io/tx/0x33f1b279ef3d016335e35fd40a4cdfd5ec16792305fcb6cea2776487eb75deb6)
+  - `hbar.ko-rema.eth` (`capacity=$6,693`, `maxLTV=70.0%`, `status=active`): [`0xa06cb68b...`](https://sepolia.etherscan.io/tx/0xa06cb68b669db9885d80dc4dbe9e742ac162aa446fb1b7b943fac47dae464bcd)
+  - `sauce.ko-rema.eth` (`haircut=100.00%`, `maxLTV=0%`, `status=paused` — directly gates UI): [`0x372525bd...`](https://sepolia.etherscan.io/tx/0x372525bde29b9fbc75783d8bbe959ac59df4a73040a58a82c8fb445106e9eb0d)
+- **Full Manifests:** [`contracts/deployments.hederaTestnet.json`](contracts/deployments.hederaTestnet.json), [`contracts/deployments.ensv2Sepolia.json`](contracts/deployments.ensv2Sepolia.json), [`contracts/live-verification-proof.json`](contracts/live-verification-proof.json)

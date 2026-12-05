@@ -49,6 +49,7 @@ async function main() {
   console.log(`[ko-rema] Running live Loop 2 defense cycle on Hedera ${config.hederaNetwork}...`);
   const report = await loop2.runCycle();
   console.log(JSON.stringify(report, null, 2));
+  hcs.close();
 }
 
 main().catch((err) => {

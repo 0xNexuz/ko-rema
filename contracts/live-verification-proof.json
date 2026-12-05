@@ -1,0 +1,93 @@
+{
+  "verifiedAt": "2026-12-05T14:14:03.345Z",
+  "hederaLoanBook": "0xb63C3a8103E3a28bc74E030868b440Ffc3328Df7",
+  "availableLiquidityUsdc": 1940,
+  "sauceMarketPaused": true,
+  "loans": [
+    {
+      "loanId": 1,
+      "status": 2,
+      "statusLabel": "ACTIVE",
+      "principalUsdc": 60,
+      "hcsRef": "0.0.11742471#1"
+    },
+    {
+      "loanId": 2,
+      "status": 5,
+      "statusLabel": "REJECTED",
+      "principalUsdc": 0,
+      "hcsRef": "0.0.11742474#1"
+    }
+  ],
+  "hcsSummary": {
+    "0.0.11742471": [
+      {
+        "seq": 3,
+        "eventType": "ENS_RECORD_UPDATED",
+        "rationale": "Published live ENSv2 risk records to hbarx.ko-rema.eth (loanbook, hcsTopic, haircut, maxLTV, capacity, status): haircut=0.00%, maxLTV=70.0%, capacity=$6,694, status=active."
+      },
+      {
+        "seq": 2
+      },
+      {
+        "seq": 1
+      }
+    ],
+    "0.0.11742472": [],
+    "0.0.11742474": [
+      {
+        "seq": 2
+      },
+      {
+        "seq": 1
+      }
+    ]
+  },
+  "ensPermissionedResolver": "0xFA186074fB0A05e89E812e87a9284aDb1ACA99E9",
+  "ensSyncTxs": {
+    "sauce.ko-rema.eth": "0x372525bde29b9fbc75783d8bbe959ac59df4a73040a58a82c8fb445106e9eb0d",
+    "agent.ko-rema.eth": "0x6dd0911a987ee3e594a2b9ad055741d2825bea26135a7a63462c212ac56cf673"
+  },
+  "ensFinalState": {
+    "hbarx.ko-rema.eth": {
+      "ensName": "hbarx.ko-rema.eth",
+      "loanbook": "0xb63C3a8103E3a28bc74E030868b440Ffc3328Df7",
+      "hcsTopic": "0.0.11742471",
+      "haircut": "0.00%",
+      "maxLTV": "70.0%",
+      "capacity": "$6,694",
+      "status": "active",
+      "updatedAt": "2026-12-05T14:12:24.462Z"
+    },
+    "hbar.ko-rema.eth": {
+      "ensName": "hbar.ko-rema.eth",
+      "loanbook": "0xb63C3a8103E3a28bc74E030868b440Ffc3328Df7",
+      "hcsTopic": "0.0.11742472",
+      "haircut": "0.00%",
+      "maxLTV": "70.0%",
+      "capacity": "$6,693",
+      "status": "active",
+      "updatedAt": "2026-12-05T14:12:27.127Z"
+    },
+    "sauce.ko-rema.eth": {
+      "ensName": "sauce.ko-rema.eth",
+      "loanbook": "0xb63C3a8103E3a28bc74E030868b440Ffc3328Df7",
+      "hcsTopic": "0.0.11742474",
+      "haircut": "100.00%",
+      "maxLTV": "0%",
+      "capacity": "$507",
+      "status": "paused",
+      "updatedAt": "2026-12-05T14:12:41.683Z"
+    },
+    "agent.ko-rema.eth": {
+      "ensName": "agent.ko-rema.eth",
+      "hederaAccount": "0.0.11728381",
+      "hcsTopic": "0.0.11742470",
+      "loansUnderwritten": "1",
+      "attacksBlocked": "1",
+      "badDebtUsdc": "0.00",
+      "strategyModel": "glm:glm-4.5-flash",
+      "updatedAt": "2026-12-05T14:14:03.344Z"
+    }
+  }
+}
