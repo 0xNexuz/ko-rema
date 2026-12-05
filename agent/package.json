@@ -9,6 +9,8 @@
     "test": "vitest run",
     "setup:hcs": "tsx ../scripts/setup-hcs.ts",
     "setup:ensv2": "tsx ../scripts/setup-ensv2.ts",
+    "e2e:live": "tsx ../scripts/run-live-e2e.ts",
+    "verify:live": "tsx ../scripts/verify-live.ts",
     "demo:attack": "tsx ../scripts/replay-bonzo-attack.ts",
     "demo:drain": "tsx ../scripts/simulate-depth-drain.ts"
   },

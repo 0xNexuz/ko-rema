@@ -152,8 +152,20 @@ export class UnderwritingLoop {
     let onChainTxHash: string;
     let ensMarketTxHash: string | null = null;
 
+    // Read current persistent track record from agent.ko-rema.eth on ENSv2 before incrementing
+    let prevLoans = this.loansUnderwrittenCount;
+    let prevAttacks = this.attacksBlockedCount;
+    try {
+      const currentAgentEns = await this.ens.readAgentIdentity(this.config.agentEnsName);
+      prevLoans = Math.max(prevLoans, Number(currentAgentEns.loansUnderwritten) || 0);
+      prevAttacks = Math.max(prevAttacks, Number(currentAgentEns.attacksBlocked) || 0);
+    } catch {
+      // First write if agent.ko-rema.eth not yet initialized
+    }
+
     if (decision.circuitBreakerTriggered) {
-      this.attacksBlockedCount++;
+      this.attacksBlockedCount = prevAttacks + 1;
+      this.loansUnderwrittenCount = prevLoans;
       this.marketData.setPaused(params.marketKey, true);
 
       const rejTx = await contract.rejectLoan(
@@ -191,7 +203,8 @@ export class UnderwritingLoop {
       const rc = await tx.wait();
       onChainTxHash = rc?.hash ?? tx.hash;
     } else {
-      this.loansUnderwrittenCount++;
+      this.loansUnderwrittenCount = prevLoans + 1;
+      this.attacksBlockedCount = prevAttacks;
       const approvedRaw = ethers.parseUnits(decision.approvedUsdc.toFixed(6), 6);
       const exitValRaw = ethers.parseUnits(decision.exitQuote.bestExitUsdc.toFixed(6), 6);
       const tx = await contract.approveLoan(

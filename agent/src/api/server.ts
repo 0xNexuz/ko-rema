@@ -199,10 +199,11 @@ export function createApiServer(deps: {
         deps.config.markets.hbar.ensName,
         deps.config.markets.sauce.ensName,
       ];
-      const [agentIdentity, ...marketRecords] = await Promise.all([
-        deps.ens.readAgentIdentity(deps.config.agentEnsName),
-        ...marketNames.map((n) => deps.ens.readMarketRecords(n)),
-      ]);
+      const agentIdentity = await deps.ens.readAgentIdentity(deps.config.agentEnsName);
+      const marketRecords = [];
+      for (const n of marketNames) {
+        marketRecords.push(await deps.ens.readMarketRecords(n));
+      }
       res.json({
         rootDomain: deps.config.ensRootDomain,
         network: deps.config.ensNetwork,

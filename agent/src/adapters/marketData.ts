@@ -27,8 +27,8 @@ export interface LiveMarketState {
 
 /**
  * Live Market Data Aggregator.
- * Combines real SaucerSwap V2 QuoterV2 calibrated curves, live SaucerSwap V3 Orderbook
- * depth/skew/trade-velocity telemetry, and real Oracle price feeds.
+ * Combines real Hedera Mainnet SaucerSwap V2 CLMM pools, live SaucerSwap V3 Orderbook
+ * depth/skew/spread/trade-velocity telemetry, and real Oracle feeds.
  * Zero hardcoded prices, zero fake reserves, zero synthetic bid ladders.
  */
 export class MarketDataService {
@@ -52,13 +52,9 @@ export class MarketDataService {
   async loadMarketState(marketKey: MarketKey): Promise<LiveMarketState> {
     const def = this.config.markets[marketKey];
 
-    // Probe sizes tailored to token unit price (e.g. SAUCE has lower unit price than HBARX)
-    const smallProbe = marketKey === "sauce" ? 1_000 : 100;
-    const largeProbe = marketKey === "sauce" ? 250_000 : 25_000;
-
     const [oracleReading, v2Cal, v3Snap] = await Promise.all([
       this.oracle.getPrice(marketKey, def.tokenAddress),
-      this.v2.calibrateLiveCurve(def.tokenAddress, def.decimals, smallProbe, largeProbe),
+      this.v2.calibrateLiveMarket(marketKey, def.tokenAddress),
       this.v3.fetchOrderbookSnapshot(def.symbol),
     ]);
 

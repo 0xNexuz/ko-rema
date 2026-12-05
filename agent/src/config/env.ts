@@ -43,7 +43,10 @@ export interface AgentConfig {
   ensUniversalResolverAddress: string;
   ensPermissionedResolverAddress: string;
   ensUserRegistryAddress: string;
-  llmProvider: "gemini" | "openai";
+  llmProvider: "glm" | "gemini" | "openai";
+  glmApiKey: string;
+  glmModel: string;
+  glmBaseUrl: string;
   geminiApiKey: string;
   geminiModel: string;
   openaiApiKey: string;
@@ -103,7 +106,16 @@ export function loadConfig(): AgentConfig {
       process.env.ENS_UNIVERSAL_RESOLVER_ADDRESS || ENSV2_SEPOLIA_CONTRACTS.universalResolver,
     ensPermissionedResolverAddress: process.env.ENS_PERMISSIONED_RESOLVER_ADDRESS || "",
     ensUserRegistryAddress: process.env.ENS_USER_REGISTRY_ADDRESS || "",
-    llmProvider: process.env.LLM_PROVIDER === "openai" ? "openai" : "gemini",
+    llmProvider:
+      process.env.LLM_PROVIDER === "openai"
+        ? "openai"
+        : process.env.LLM_PROVIDER === "gemini"
+          ? "gemini"
+          : "glm",
+    glmApiKey: process.env.GLM_API_KEY || "",
+    glmModel: process.env.GLM_MODEL || "glm-4.5-flash",
+    glmBaseUrl:
+      process.env.GLM_BASE_URL || "https://api.z.ai/api/paas/v4/chat/completions",
     geminiApiKey: process.env.GEMINI_API_KEY || "",
     geminiModel: process.env.GEMINI_MODEL || "gemini-2.5-flash",
     openaiApiKey: process.env.OPENAI_API_KEY || "",

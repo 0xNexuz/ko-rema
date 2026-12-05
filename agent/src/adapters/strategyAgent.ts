@@ -128,6 +128,7 @@ export class StrategyAgent {
   constructor(private readonly config: AgentConfig) {}
 
   isConfigured(): boolean {
+    if (this.config.llmProvider === "glm") return Boolean(this.config.glmApiKey);
     if (this.config.llmProvider === "gemini") return Boolean(this.config.geminiApiKey);
     return Boolean(this.config.openaiApiKey);
   }
@@ -136,22 +137,30 @@ export class StrategyAgent {
     if (!this.isConfigured()) {
       throw new Error(
         `AI Strategy Brain requires a live LLM API key. Set ${
-          this.config.llmProvider === "gemini" ? "GEMINI_API_KEY" : "OPENAI_API_KEY"
+          this.config.llmProvider === "glm"
+            ? "GLM_API_KEY"
+            : this.config.llmProvider === "gemini"
+              ? "GEMINI_API_KEY"
+              : "OPENAI_API_KEY"
         } in .env (no hardcoded fallback strategies allowed).`
       );
     }
 
     const prompt = this.buildPrompt(ctx);
     const rawText =
-      this.config.llmProvider === "gemini"
-        ? await this.callGemini(prompt)
-        : await this.callOpenAi(prompt);
+      this.config.llmProvider === "glm"
+        ? await this.callGlm(prompt)
+        : this.config.llmProvider === "gemini"
+          ? await this.callGemini(prompt)
+          : await this.callOpenAi(prompt);
 
     const parsed = this.parseJsonOutput(rawText);
     const modelUsed =
-      this.config.llmProvider === "gemini"
-        ? `gemini:${this.config.geminiModel}`
-        : `openai:${this.config.openaiModel}`;
+      this.config.llmProvider === "glm"
+        ? `glm:${this.config.glmModel}`
+        : this.config.llmProvider === "gemini"
+          ? `gemini:${this.config.geminiModel}`
+          : `openai:${this.config.openaiModel}`;
 
     return verifyAndClampStrategy(parsed, ctx, modelUsed);
   }
@@ -199,6 +208,61 @@ export class StrategyAgent {
       null,
       2
     );
+  }
+
+  private async callGlm(prompt: string): Promise<string> {
+    const endpoints = [
+      this.config.glmBaseUrl,
+      "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    ];
+    let lastError = "GLM request failed";
+
+    for (const url of endpoints) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const res = await fetch(url, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${this.config.glmApiKey}`,
+            },
+            signal: AbortSignal.timeout(25_000),
+            body: JSON.stringify({
+              model: this.config.glmModel,
+              thinking: { type: "disabled" },
+              temperature: 0.15,
+              max_tokens: 600,
+              messages: [
+                {
+                  role: "system",
+                  content:
+                    "You are Ko-Rema, an autonomous DeFi credit & risk agent on Hedera. Output strictly valid JSON matching outputSchema with no markdown fences.",
+                },
+                { role: "user", content: prompt },
+              ],
+            }),
+          });
+          if (res.status === 429) {
+            lastError = `GLM HTTP 429 on ${url}`;
+            await new Promise((r) => setTimeout(r, 1500));
+            continue;
+          }
+          if (!res.ok) {
+            lastError = `GLM API HTTP ${res.status}: ${await res.text()}`;
+            break;
+          }
+          const json = (await res.json()) as {
+            choices?: Array<{ message?: { content?: string } }>;
+          };
+          const text = json.choices?.[0]?.message?.content?.trim();
+          if (text) return text;
+          lastError = "GLM returned empty message content";
+        } catch (err) {
+          lastError = err instanceof Error ? err.message : String(err);
+        }
+      }
+    }
+    throw new Error(lastError);
   }
 
   private async callGemini(prompt: string): Promise<string> {

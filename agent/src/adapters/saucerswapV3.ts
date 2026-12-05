@@ -5,6 +5,7 @@ export interface V3OrderbookMarket {
   id: string;
   baseSymbol: string;
   quoteSymbol: string;
+  status: string;
   baseAddress?: string;
   quoteAddress?: string;
 }
@@ -20,20 +21,28 @@ export class SaucerSwapV3Adapter {
 
   async listBooks(): Promise<V3OrderbookMarket[]> {
     const res = await fetch(`${this.baseUrl}/books`, {
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) {
       throw new Error(`SaucerSwap V3 /books returned HTTP ${res.status}`);
     }
-    const data = (await res.json()) as unknown;
-    if (!Array.isArray(data)) return [];
-    return data.map((item: Record<string, unknown>) => ({
-      id: String(item.id ?? item.orderbookId ?? ""),
-      baseSymbol: String(item.baseSymbol ?? item.baseTokenSymbol ?? ""),
-      quoteSymbol: String(item.quoteSymbol ?? item.quoteTokenSymbol ?? ""),
-      baseAddress: item.baseTokenAddress ? String(item.baseTokenAddress) : undefined,
-      quoteAddress: item.quoteTokenAddress ? String(item.quoteTokenAddress) : undefined,
-    }));
+    const json = (await res.json()) as { orderbooks?: unknown[] } | unknown[];
+    const list = Array.isArray(json)
+      ? json
+      : Array.isArray(json?.orderbooks)
+        ? json.orderbooks
+        : [];
+    return list.map((raw) => {
+      const item = raw as Record<string, unknown>;
+      return {
+        id: String(item.id ?? item.orderbookId ?? ""),
+        baseSymbol: String(item.baseTokenSymbol ?? item.baseSymbol ?? ""),
+        quoteSymbol: String(item.quoteTokenSymbol ?? item.quoteSymbol ?? ""),
+        status: String(item.status ?? "OPEN"),
+        baseAddress: item.baseTokenEvmAddress ? String(item.baseTokenEvmAddress) : undefined,
+        quoteAddress: item.quoteTokenEvmAddress ? String(item.quoteTokenEvmAddress) : undefined,
+      };
+    });
   }
 
   async fetchOrderbookSnapshot(symbol: string): Promise<LiveV3OrderbookSnapshot> {
@@ -56,10 +65,13 @@ export class SaucerSwapV3Adapter {
       };
     }
 
+    const symUpper = symbol.toUpperCase();
     const matched = books.find(
       (b) =>
-        b.baseSymbol.toUpperCase() === symbol.toUpperCase() &&
-        b.quoteSymbol.toUpperCase().includes("USDC")
+        (b.baseSymbol.toUpperCase() === symUpper ||
+          (symUpper === "WHBAR" && b.baseSymbol.toUpperCase() === "HBAR")) &&
+        b.quoteSymbol.toUpperCase().includes("USDC") &&
+        b.status.toUpperCase() === "OPEN"
     );
 
     if (!matched || !matched.id) {
@@ -80,10 +92,10 @@ export class SaucerSwapV3Adapter {
 
     const [depthRes, tradesRes] = await Promise.all([
       fetch(`${this.baseUrl}/depth/${encodeURIComponent(matched.id)}`, {
-        signal: AbortSignal.timeout(6000),
+        signal: AbortSignal.timeout(8000),
       }).catch(() => null),
       fetch(`${this.baseUrl}/trades/${encodeURIComponent(matched.id)}`, {
-        signal: AbortSignal.timeout(6000),
+        signal: AbortSignal.timeout(8000),
       }).catch(() => null),
     ]);
 
@@ -111,25 +123,38 @@ export class SaucerSwapV3Adapter {
 
     let bids: OrderbookLevel[] = [];
     let asks: OrderbookLevel[] = [];
+    let reportedSpreadBps = 0;
+
     if (depthRes && depthRes.ok) {
-      const depthJson = (await depthRes.json()) as { bids?: unknown; asks?: unknown };
+      const depthJson = (await depthRes.json()) as {
+        bids?: unknown;
+        asks?: unknown;
+        spreadPercent?: string | number;
+      };
       bids = parseLevels(depthJson.bids).sort((a, b) => b.priceUsd - a.priceUsd);
       asks = parseLevels(depthJson.asks).sort((a, b) => a.priceUsd - b.priceUsd);
+      if (depthJson.spreadPercent !== undefined) {
+        const sp = Number(depthJson.spreadPercent);
+        if (Number.isFinite(sp) && sp >= 0) reportedSpreadBps = Math.round(sp * 100);
+      }
     }
 
     let recentTradeCount = 0;
     let recentVolumeUsdc = 0;
     if (tradesRes && tradesRes.ok) {
-      const tradesJson = (await tradesRes.json()) as unknown;
-      if (Array.isArray(tradesJson)) {
-        recentTradeCount = tradesJson.length;
-        for (const t of tradesJson) {
-          const obj = t as Record<string, unknown>;
-          const p = Number(obj.price ?? 0);
-          const q = Number(obj.size ?? obj.quantity ?? obj.amount ?? 0);
-          if (Number.isFinite(p) && Number.isFinite(q) && p > 0 && q > 0) {
-            recentVolumeUsdc += p * q;
-          }
+      const tradesJson = (await tradesRes.json()) as { trades?: unknown[] } | unknown[];
+      const tradeList = Array.isArray(tradesJson)
+        ? tradesJson
+        : Array.isArray(tradesJson?.trades)
+          ? tradesJson.trades
+          : [];
+      recentTradeCount = tradeList.length;
+      for (const t of tradeList) {
+        const obj = t as Record<string, unknown>;
+        const p = Number(obj.price ?? obj.executionPrice ?? 0);
+        const q = Number(obj.size ?? obj.quantity ?? obj.amount ?? obj.baseAmount ?? 0);
+        if (Number.isFinite(p) && Number.isFinite(q) && p > 0 && q > 0) {
+          recentVolumeUsdc += p * q;
         }
       }
     }
@@ -143,7 +168,11 @@ export class SaucerSwapV3Adapter {
     const topBid = bids[0]?.priceUsd ?? 0;
     const topAsk = asks[0]?.priceUsd ?? 0;
     const spreadBps =
-      topBid > 0 && topAsk > topBid ? Math.round(((topAsk - topBid) / topAsk) * 10_000) : 0;
+      reportedSpreadBps > 0
+        ? reportedSpreadBps
+        : topBid > 0 && topAsk > topBid
+          ? Math.round(((topAsk - topBid) / topAsk) * 10_000)
+          : 0;
 
     return {
       bids,

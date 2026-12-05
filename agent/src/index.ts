@@ -1,3 +1,4 @@
+import { HEDERA_MAINNET_CONTRACTS } from "@ko-rema/shared";
 import { loadConfig } from "./config/env.js";
 import { EnsV2Adapter } from "./adapters/ensv2.js";
 import { HcsPublisher } from "./adapters/hcs.js";
@@ -18,11 +19,11 @@ async function main() {
   const ensChainId = config.ensNetwork === "mainnet" ? 1 : 11155111;
 
   const v2 = new SaucerSwapV2Adapter(
-    config.hederaRpcUrl,
+    HEDERA_MAINNET_CONTRACTS.rpcUrl,
     config.saucerSwapV2QuoterAddress,
-    hederaChainId
+    295
   );
-  const v3 = new SaucerSwapV3Adapter(config.saucerSwapV3OrderbookApi);
+  const v3 = new SaucerSwapV3Adapter(HEDERA_MAINNET_CONTRACTS.saucerSwapV3OrderbookApi);
   const oracle = new OracleAdapter(
     config.hederaRpcUrl,
     config.mockOracleAddress,
