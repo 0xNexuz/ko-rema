@@ -6,6 +6,7 @@ import { RefreshCw } from "lucide-react";
 import { EnrichedPosition, ERC20_MINIMAL_ABI, LOAN_BOOK_ABI } from "@ko-rema/shared";
 import { fetchPositions } from "@/lib/api";
 import { useWallet } from "@/components/WalletProvider";
+import { ENS_ROOT_DOMAIN, resolveMarketFromEnsV2 } from "@/lib/ensv2";
 import { Notice, PageHeader } from "@/components/ui";
 import { PixelAgent, PixelWindow } from "@/components/art/PixelAgent";
 
@@ -38,9 +39,15 @@ export default function PositionsPage() {
       await connectHashPack();
       return;
     }
-    const loanBookAddress = process.env.NEXT_PUBLIC_LOANBOOK_ADDRESS || "";
-    if (!loanBookAddress) {
-      setError("NEXT_PUBLIC_LOANBOOK_ADDRESS is not configured.");
+    // The LoanBook address comes from the market's ENS record, like the borrow page.
+    let loanBookAddress = "";
+    try {
+      loanBookAddress = (await resolveMarketFromEnsV2(`${pos.marketKey}.${ENS_ROOT_DOMAIN}`)).loanbook;
+    } catch {
+      loanBookAddress = "";
+    }
+    if (!loanBookAddress || !ethers.isAddress(loanBookAddress)) {
+      setError(`Couldn't find the loan contract in ${pos.marketKey}.${ENS_ROOT_DOMAIN} just now. Please try again.`);
       return;
     }
 
@@ -60,7 +67,12 @@ export default function PositionsPage() {
       await (await loanBook.repayLoan(pos.loanId)).wait();
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(
+        /reject|denied|4001/i.test(msg)
+          ? "You cancelled the repayment in your wallet."
+          : "The repayment didn't go through. Check you hold enough USDC and testnet HBAR, then try again."
+      );
     } finally {
       setRepayingId(null);
     }

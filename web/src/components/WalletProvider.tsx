@@ -43,19 +43,42 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setError(null);
     try {
       if (typeof window === "undefined" || !window.ethereum) {
-        throw new Error(
-          "No Hedera EVM / HashPack wallet extension detected. Install HashPack or MetaMask configured for Hedera."
-        );
+        throw new Error("NO_WALLET");
       }
       const browserProvider = new ethers.BrowserProvider(window.ethereum);
       await browserProvider.send("eth_requestAccounts", []);
+      // Ko-Rema runs on Hedera Testnet (chain 296). Switch, or add it if the wallet doesn't know it.
+      try {
+        await browserProvider.send("wallet_switchEthereumChain", [{ chainId: "0x128" }]);
+      } catch {
+        try {
+          await browserProvider.send("wallet_addEthereumChain", [
+            {
+              chainId: "0x128",
+              chainName: "Hedera Testnet",
+              nativeCurrency: { name: "HBAR", symbol: "HBAR", decimals: 18 },
+              rpcUrls: ["https://testnet.hashio.io/api"],
+              blockExplorerUrls: ["https://hashscan.io/testnet"],
+            },
+          ]);
+        } catch {
+          // HashPack handles networks itself; carry on.
+        }
+      }
       const activeSigner = await browserProvider.getSigner();
       const addr = await activeSigner.getAddress();
       setSigner(activeSigner);
       setAddress(addr);
       setProviderLabel(window.ethereum.isHashPack ? "HashPack" : "Hedera EVM");
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(
+        msg === "NO_WALLET"
+          ? "No wallet found. Install MetaMask or HashPack, then try again."
+          : /reject|denied|4001/i.test(msg)
+            ? "You cancelled the wallet connection."
+            : "Your wallet didn't connect. Please try again."
+      );
     } finally {
       setConnecting(false);
     }

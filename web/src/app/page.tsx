@@ -10,7 +10,7 @@ import {
   MarketKey,
   ValuationDecision,
 } from "@ko-rema/shared";
-import { fetchMarkets, fetchQuote, MarketWithEns } from "@/lib/api";
+import { fetchMarkets, fetchQuote, MarketWithEns, requestFaucet, startAttackReplay } from "@/lib/api";
 import { ENS_ROOT_DOMAIN, resolveMarketFromEnsV2 } from "@/lib/ensv2";
 import { useWallet } from "@/components/WalletProvider";
 import { ExitSheet } from "@/components/art/ExitSheet";
@@ -20,6 +20,21 @@ import { Corners, DataBox, Notice } from "@/components/ui";
 import { Reveal } from "@/lib/motion";
 
 const MARKET_KEYS: MarketKey[] = ["hbarx", "hbar", "sauce"];
+
+/** Turns wallet and chain errors into one plain sentence for the page. */
+function plainTxError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/user (rejected|denied)|ACTION_REJECTED|4001/i.test(msg)) return "You cancelled the request in your wallet.";
+  if (/insufficient (funds|balance)|INSUFFICIENT_PAYER_BALANCE/i.test(msg)) {
+    return "Your wallet doesn't have enough testnet HBAR for gas. Use 'Get test tokens' first.";
+  }
+  if (/MarketPaused/i.test(msg)) return "This market is paused right now, so new loans can't be opened.";
+  if (/TransferFailed|transfer amount exceeds|balance/i.test(msg)) {
+    return "Your wallet doesn't hold enough of this collateral. Use 'Get test tokens' first.";
+  }
+  if (/network|chain|296/i.test(msg)) return "Switch your wallet to Hedera Testnet and try again.";
+  return "The request didn't go through. Please try again.";
+}
 
 export default function BorrowPage() {
   const { address, signer, error: walletError, connectHashPack } = useWallet();
@@ -50,7 +65,7 @@ export default function BorrowPage() {
       setEnsDirectRecord(rec);
     } catch (err) {
       setEnsDirectRecord(null);
-      setEnsResolveError(err instanceof Error ? err.message : String(err));
+      setEnsResolveError(`Couldn't read ${selectedEnsName} from ENS just now.`);
     }
   }, [selectedEnsName]);
 
@@ -106,7 +121,7 @@ export default function BorrowPage() {
   // ENSv2 status=paused immediately gates borrowing in the UI without trusting the backend
   const ensPaused = ensDirectRecord?.status === "paused";
   const discoveredLoanBook =
-    ensDirectRecord?.loanbook || process.env.NEXT_PUBLIC_LOANBOOK_ADDRESS || "";
+    ensDirectRecord?.loanbook || "";
 
   async function handleOnChainRequest() {
     if (ensPaused) return;
@@ -117,16 +132,16 @@ export default function BorrowPage() {
     if (!discoveredLoanBook || discoveredLoanBook === ethers.ZeroAddress) {
       setTxBanner({
         tone: "rose",
-        title: "LoanBook address not discovered",
-        detail: `No LoanBook contract address resolved from ${selectedEnsName} (ENSv2 "loanbook" text record) or NEXT_PUBLIC_LOANBOOK_ADDRESS.`,
+        title: "Loan contract not found yet",
+        detail: `The app reads the loan contract address from ${selectedEnsName} on ENS and couldn't get it just now. Please try again in a moment.`,
       });
       return;
     }
     if (!activeMarket) {
       setTxBanner({
         tone: "rose",
-        title: "Market metadata unavailable",
-        detail: "Live market telemetry must load before submitting an on-chain borrow request.",
+        title: "Market data still loading",
+        detail: "Give the live quote a moment to load, then try again.",
       });
       return;
     }
@@ -157,11 +172,60 @@ export default function BorrowPage() {
     } catch (err) {
       setTxBanner({
         tone: "rose",
-        title: "On-chain request failed",
-        detail: err instanceof Error ? err.message : String(err),
+        title: "Loan request not sent",
+        detail: plainTxError(err),
       });
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  const [faucetBusy, setFaucetBusy] = useState(false);
+  const [replayBusy, setReplayBusy] = useState(false);
+
+  async function handleFaucet() {
+    if (!address) {
+      await connectHashPack();
+      return;
+    }
+    setFaucetBusy(true);
+    setTxBanner(null);
+    try {
+      const r = await requestFaucet({ address, marketKey });
+      setTxBanner({
+        tone: "emerald",
+        title: `Sent ${r.amount.toLocaleString("en-US")} test ${r.symbol} to your wallet`,
+        detail:
+          (r.gasHbar > 0 ? `Plus ${r.gasHbar} testnet HBAR for gas. ` : "") +
+          `Token contract ${r.tokenAddress}. Now deposit it and request a loan.`,
+      });
+    } catch (err) {
+      setTxBanner({ tone: "rose", title: "Test tokens not sent", detail: err instanceof Error ? err.message : "Please try again in a minute." });
+    } finally {
+      setFaucetBusy(false);
+    }
+  }
+
+  async function handleReplay() {
+    setReplayBusy(true);
+    setTxBanner(null);
+    try {
+      const r = await startAttackReplay();
+      setMarketKey("sauce");
+      setTxBanner({
+        tone: "emerald",
+        title: `Bonzo attack replay started: loan #${r.loanId} asks $500 for 250 SAUCE`,
+        detail:
+          "The testnet oracle now says SAUCE is worth a fortune. Watch the agent refuse the loan and pause SAUCE within a few seconds, then check the audit log.",
+      });
+      setTimeout(() => {
+        loadMarkets();
+        loadDirectEns();
+      }, 20_000);
+    } catch (err) {
+      setTxBanner({ tone: "rose", title: "Replay not started", detail: err instanceof Error ? err.message : "Please try again in a minute." });
+    } finally {
+      setReplayBusy(false);
     }
   }
 
@@ -428,6 +492,19 @@ export default function BorrowPage() {
                 </>
               )}
             </button>
+
+            <div className="grid gap-2 sm:grid-cols-2">
+              <button onClick={handleFaucet} disabled={faucetBusy} className="btn w-full !py-2.5 text-sm">
+                {faucetBusy ? "Sending test tokens..." : address ? `Get test ${marketKey.toUpperCase()}` : "Connect to get test tokens"}
+              </button>
+              <button onClick={handleReplay} disabled={replayBusy} className="btn w-full !py-2.5 text-sm">
+                {replayBusy ? "Starting replay..." : "Replay the Bonzo attack"}
+              </button>
+            </div>
+            <p className="text-[12px] leading-snug text-ink/70">
+              Testnet only. Test tokens have no value. The replay pushes a fake SAUCE price into the
+              testnet oracle and asks for $500 against 250 SAUCE, the same shape as the July 11 attack.
+            </p>
           </div>
         </Reveal>
 

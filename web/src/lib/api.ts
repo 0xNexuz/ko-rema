@@ -25,17 +25,22 @@ export interface LogEntry {
 }
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers || {}),
-    },
-    cache: "no-store",
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers: {
+        "Content-Type": "application/json",
+        ...(init?.headers || {}),
+      },
+      cache: "no-store",
+    });
+  } catch {
+    throw new Error("Can't reach the agent right now. It may be waking up, so try again in a few seconds.");
+  }
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new Error(body?.error || `API returned HTTP ${res.status}`);
+    throw new Error(body?.error || "The agent is busy or waking up. Please try again in a few seconds.");
   }
   return (await res.json()) as T;
 }
@@ -74,4 +79,22 @@ export function fetchEnsSummary() {
     agentIdentity: AgentEnsIdentity;
     markets: MarketEnsRecords[];
   }>("/api/ens");
+}
+
+export function requestFaucet(payload: { address: string; marketKey: MarketKey }) {
+  return apiFetch<{
+    symbol: string;
+    amount: number;
+    tokenAddress: string;
+    mintTxHash: string;
+    gasHbar: number;
+    gasTxHash: string | null;
+  }>("/api/faucet", { method: "POST", body: JSON.stringify(payload) });
+}
+
+export function startAttackReplay() {
+  return apiFetch<{ loanId: number; oracleSpikeTxHash: string; requestLoanTxHash: string }>(
+    "/api/replay-attack",
+    { method: "POST" }
+  );
 }
