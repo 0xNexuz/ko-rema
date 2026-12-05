@@ -62,5 +62,66 @@
       "status": "paused"
     }
   },
-  "registeredAt": "2026-12-05T21:37:44.962Z"
+  "registeredAt": "2026-12-05T21:37:44.962Z",
+  "policyName": "policy.ko-rema.eth",
+  "policyResolver": "0xcC17d186AE4aEe5e5A932d5c99b5140231a93556",
+  "policyResolverAdminOnly": true,
+  "policyTxs": {
+    "deployPolicyResolver": "0x6a7b62dabf137933cda2fe9fe13f2388178e0f93c49b2bb97766c2c8ac1c1c1b",
+    "registerPolicy": "0x1e3d82ba3f5b152d0e60ec04d568987efcbc0fa14315aa3966a759eb2bf84d4d",
+    "setPolicyRecords": "0x4501bacbf3a83951aa3fdb53a56b00170dec156958da8a737f7da81f288feecc"
+  },
+  "policyProof": {
+    "agentRootRolesOnPolicyResolver": "0",
+    "agentSetTextReverted": true,
+    "agentSetTextRevert": "EACUnauthorizedAccountRoles(108024506320588618560696021542308951480414799675693516982999901161886130039900, 16, 0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4)",
+    "agentRepointResolverReverted": true
+  },
+  "policyRecords": {
+    "ko-rema.maxDivergenceBps": "1500",
+    "ko-rema.maxSlippageBps": "300",
+    "ko-rema.baseLtvBps": "7000",
+    "ko-rema.minLtvBps": "3500",
+    "ko-rema.minOpeningHealth": "1.25",
+    "ko-rema.maxHoldMinutes": "30",
+    "ko-rema.holdMinCexHealth": "1.05",
+    "ko-rema.attackCostSafetyFactor": "0.5",
+    "ko-rema.perLoanCapUsdc": "500",
+    "ko-rema.policy": "1286 chars"
+  },
+  "borrowersName": "borrowers.ko-rema.eth",
+  "borrowersRegistry": "0x21cdAe51Cb45a773199956c4AcC4653179d01167",
+  "borrowersAgentRole": "ROLE_REGISTRAR (1) only",
+  "borrowersTxs": {
+    "deployBorrowersRegistry": "0xdda385ec9660f47afcebba0bbb9d71debc7d2bfae8a593bbb4b315f8949a9a02",
+    "registerBorrowers": "0x368b209ba7f835adb4c249548bed55f381f5b1db9872e191fea2fa4b50308d70",
+    "setParent": "0x3834e3d8a0c435896b492f9b4d9407b99c7a69f4bfa751fd5d0c6b2c0c6a4b07"
+  },
+  "borrowerProof": {
+    "agentCannot_registerUnderKoRema": true,
+    "agentCannot_repointAgentName": true,
+    "agentCannot_repointBorrowersSubtree": true,
+    "agentCannot_grantSelfMoreRoles": true,
+    "agentCannot_unregisterBorrowerName": true,
+    "agentCannot_repointBorrowerName": true,
+    "agentCannot_setAddrOnMainResolver": true,
+    "agentCanRegisterBorrower": true
+  },
+  "testBorrower": {
+    "address": "0xb2157a3d50501F45E32C3a435916C703F4C26B94",
+    "name": "b2157a3d50.borrowers.ko-rema.eth",
+    "owner": "0xb2157a3d50501F45E32C3a435916C703F4C26B94",
+    "registerTxByAgent": "0x9e43f94c88276e625c727df311bacc33328b00ac71661271ffead160221f311a",
+    "recordTxByAgent": "0x21ec6a844ce1cb5122aa0c2e8a9e604c853e7d0ba65117415b335d5d72411f59",
+    "credit": {
+      "name": "b2157a3d50.borrowers.ko-rema.eth",
+      "exists": true,
+      "owner": "0xb2157a3d50501F45E32C3a435916C703F4C26B94",
+      "loansRepaid": 0,
+      "loansLiquidated": 0,
+      "lastLoan": "setup-demo:opened",
+      "tier": "new",
+      "updatedAt": "2026-12-05T23:15:55.103Z"
+    }
+  }
 }

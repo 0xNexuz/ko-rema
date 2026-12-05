@@ -1,0 +1,28 @@
+{
+  "hederaTestnet": {
+    "chainId": 296,
+    "identityRegistry": "0x8004A818BFB912233c491871b3d84c89A494BD9e",
+    "owner": "0x40e37983b7A57Ae65bf3e5774D2Eeb226797f7aF",
+    "agentId": 439,
+    "registerTx": "0x8b542324415a10ee295c30e566ebe72e819784a1928b7b89b5ec1ce37b3ecf47",
+    "registerTxUrl": "https://hashscan.io/testnet/transaction/0x8b542324415a10ee295c30e566ebe72e819784a1928b7b89b5ec1ce37b3ecf47",
+    "setAgentUriTx": "0x9dcf4524f3bfdd89f1cc256e0dca9ff1be7fb46bdd76c2331653023f816943ff",
+    "setAgentUriTxUrl": "https://hashscan.io/testnet/transaction/0x9dcf4524f3bfdd89f1cc256e0dca9ff1be7fb46bdd76c2331653023f816943ff",
+    "ensip25Key": "agent-registration[0x00010000020128148004a818bfb912233c491871b3d84c89a494bd9e][439]"
+  },
+  "sepolia": {
+    "chainId": 11155111,
+    "identityRegistry": "0x8004A818BFB912233c491871b3d84c89A494BD9e",
+    "owner": "0x9fEDB5CA2a2Cb0f9E0c177F2E65A1A133d783550",
+    "agentId": 11902,
+    "registerTx": "0x874a4448a3f84a1d53fb18e0b9fbfdd2fadd7e9b1bb56c75305edec2d26df6a4",
+    "registerTxUrl": "https://sepolia.etherscan.io/tx/0x874a4448a3f84a1d53fb18e0b9fbfdd2fadd7e9b1bb56c75305edec2d26df6a4",
+    "setAgentUriTx": "0xd7faa5553fcadbe7affd8debcc1c626dadcc6d75de343027b73fd77100d07919",
+    "setAgentUriTxUrl": "https://sepolia.etherscan.io/tx/0xd7faa5553fcadbe7affd8debcc1c626dadcc6d75de343027b73fd77100d07919",
+    "ensip25Key": "agent-registration[0x0001000003aa36a7148004a818bfb912233c491871b3d84c89a494bd9e][11902]"
+  },
+  "ensip25Tx": "0xd1f0584ccd5b6ade88f28830ab51d6ae33843514e18ccc1a13106fc264486355",
+  "ensip25TxUrl": "https://sepolia.etherscan.io/tx/0xd1f0584ccd5b6ade88f28830ab51d6ae33843514e18ccc1a13106fc264486355",
+  "ensName": "agent.ko-rema.eth",
+  "updatedAt": "2026-12-05T23:19:20.867Z"
+}

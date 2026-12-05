@@ -10,6 +10,63 @@ import {
   MarketEnsRecords,
   MarketStatus,
 } from "@ko-rema/shared";
+import {
+  BORROWER_RECORD_KEYS,
+  borrowerLabel,
+  ClosedOutcome,
+  computeCreditTier,
+  CreditTier,
+  DEFAULT_POLICY,
+  hasAnyPolicyRecord,
+  KoRemaPolicy,
+  parsePolicyRecords,
+  parseRecentOutcomes,
+  POLICY_ALL_KEYS,
+  POLICY_ENS_NAME_LABEL,
+} from "./policy.js";
+
+/** ENSv2 PermissionedRegistry / UserRegistry surface used for the borrowers subtree. */
+export const ENSV2_REGISTRY_ABI = [
+  "function getSubregistry(string label) view returns (address)",
+  "function getResolver(string label) view returns (address)",
+  "function getParent() view returns (address parent, string label)",
+  "function getState(uint256 anyId) view returns ((uint8 status, uint64 expiry, address latestOwner, uint256 tokenId, uint256 resource) state)",
+  "function ownerOf(uint256 tokenId) view returns (address)",
+  "function setParent(address parent, string label)",
+  "function setResolver(uint256 anyId, address resolver)",
+  "function setSubregistry(uint256 anyId, address registry)",
+  "function register(string label, address owner, address registry, address resolver, uint256 roleBitmap, uint64 expiry) returns (uint256)",
+  "function grantRootRoles(uint256 roleBitmap, address account) returns (bool)",
+  "function revokeRootRoles(uint256 roleBitmap, address account) returns (bool)",
+  "function hasRootRoles(uint256 roleBitmap, address account) view returns (bool)",
+  "function roles(uint256 resource, address account) view returns (uint256)",
+] as const;
+
+/** RegistryRolesLib (ensdomains/contracts-v2): nybble 0, authorizes registering new names. Root only. */
+export const REGISTRY_ROLE_REGISTRAR = 1n << 0n;
+
+export type BorrowerOutcome = "repaid" | "liquidated" | "opened";
+
+export interface BorrowerCredit {
+  /** <label>.borrowers.ko-rema.eth */
+  name: string;
+  /** True when the name is registered AND owned by this address. */
+  exists: boolean;
+  owner: string | null;
+  loansRepaid: number;
+  loansLiquidated: number;
+  lastLoan: string;
+  tier: CreditTier;
+  updatedAt: string;
+}
+
+export interface BorrowerOutcomeResult {
+  name: string;
+  registered: boolean;
+  registerTxHash: string | null;
+  recordTxHash: string | null;
+  credit: BorrowerCredit;
+}
 
 export interface EnsUpdateResult<T> {
   ensName: string;
@@ -47,6 +104,14 @@ export class EnsV2Adapter {
   /** Read-only providers tried in order: the configured RPC, then public Sepolia RPCs. */
   private readonly readProviders: ethers.JsonRpcProvider[] = [];
   private readonly readCache = new Map<string, { at: number; values: string[] }>();
+  private readonly rootDomain: string;
+  private borrowersRegistryAddress: string;
+  /** Serializes every write from the agent key so nonces never collide. */
+  private writeQueue: Promise<unknown> = Promise.resolve();
+  /** Serializes read, modify, write of borrower credit records. */
+  private borrowerLock: Promise<unknown> = Promise.resolve();
+  private policyCache: { at: number; policy: KoRemaPolicy } | null = null;
+  private lastGoodPolicy: KoRemaPolicy | null = null;
 
   constructor(params: {
     rpcUrl: string;
@@ -54,7 +119,13 @@ export class EnsV2Adapter {
     universalResolverAddress: string;
     permissionedResolverAddress: string;
     agentPrivateKey: string;
+    /** Defaults to ko-rema.eth. */
+    rootDomain?: string;
+    /** Optional; discovered from the ENSv2 registry tree when empty. */
+    borrowersRegistryAddress?: string;
   }) {
+    this.rootDomain = params.rootDomain || "ko-rema.eth";
+    this.borrowersRegistryAddress = params.borrowersRegistryAddress || "";
     this.universalResolverAddress = params.universalResolverAddress;
     this.permissionedResolverAddress = params.permissionedResolverAddress;
 
@@ -159,6 +230,7 @@ export class EnsV2Adapter {
     const { resolver } = await this.requireWriter(ensName);
     const dnsName = encodeDnsName(ensName);
 
+    const txHash = await this.enqueueWrite(async () => {
     let txHash: string;
     if (changed.length > 1) {
       const calls = changed.map(([key, value]) =>
@@ -173,6 +245,8 @@ export class EnsV2Adapter {
       const rc = await tx.wait();
       txHash = rc?.hash ?? tx.hash;
     }
+    return txHash;
+    });
 
     const updatedMap = { ...prev };
     for (const [k, v] of changed) updatedMap[k] = v;
@@ -214,10 +288,14 @@ export class EnsV2Adapter {
   }
 
   /** Reads text records by name through the ENSv2 UniversalResolver (no resolver address needed). */
-  private async resolveTextKeys(ensName: string, keys: readonly string[]): Promise<string[]> {
+  private async resolveTextKeys(
+    ensName: string,
+    keys: readonly string[],
+    opts: { fresh?: boolean } = {}
+  ): Promise<string[]> {
     const cacheKey = `${ensName}|${keys.join(",")}`;
     const hit = this.readCache.get(cacheKey);
-    if (hit && Date.now() - hit.at < 20_000) return hit.values;
+    if (!opts.fresh && hit && Date.now() - hit.at < 20_000) return hit.values;
 
     const node = ethers.namehash(ensName);
     const dnsName = encodeDnsName(ensName);
@@ -283,5 +361,288 @@ export class EnsV2Adapter {
       strategyModel,
       updatedAt: new Date().toISOString(),
     };
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Write queue
+  // -------------------------------------------------------------------------------------------
+
+  private enqueueWrite<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.writeQueue.then(fn, fn);
+    this.writeQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  private withBorrowerLock<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.borrowerLock.then(fn, fn);
+    this.borrowerLock = run.catch(() => undefined);
+    return run;
+  }
+
+  /** Runs a read against each read provider in turn until one answers. */
+  private async withReadProvider<T>(fn: (provider: ethers.JsonRpcProvider) => Promise<T>): Promise<T> {
+    let lastErr: unknown = new Error("No ENS RPC configured");
+    for (const provider of this.readProviders) {
+      try {
+        return await fn(provider);
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr;
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Rulebook: policy.ko-rema.eth
+  // -------------------------------------------------------------------------------------------
+
+  policyEnsName(): string {
+    return `${POLICY_ENS_NAME_LABEL}.${this.rootDomain}`;
+  }
+
+  /**
+   * Reads the agent's rulebook from policy.ko-rema.eth through the UniversalResolver.
+   * Cached for 30s. If ENS cannot be read (or holds no rulebook), returns the last good policy
+   * flagged source "cached", or the built in defaults flagged source "defaults". Never throws.
+   */
+  async readPolicy(): Promise<KoRemaPolicy> {
+    if (this.policyCache && Date.now() - this.policyCache.at < 30_000) {
+      return this.policyCache.policy;
+    }
+    try {
+      const values = await this.resolveTextKeys(this.policyEnsName(), POLICY_ALL_KEYS, {
+        fresh: true,
+      });
+      if (!hasAnyPolicyRecord(values)) throw new Error("policy name holds no records");
+      const policy = parsePolicyRecords(values, DEFAULT_POLICY, "ens");
+      this.lastGoodPolicy = policy;
+      this.policyCache = { at: Date.now(), policy };
+      return policy;
+    } catch {
+      const fallback: KoRemaPolicy = this.lastGoodPolicy
+        ? { ...this.lastGoodPolicy, source: "cached" }
+        : { ...DEFAULT_POLICY, source: "defaults" };
+      // Retry ENS sooner than the full TTL after a failure.
+      this.policyCache = { at: Date.now() - 20_000, policy: fallback };
+      return fallback;
+    }
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Borrower credit names: <label>.borrowers.ko-rema.eth
+  // -------------------------------------------------------------------------------------------
+
+  borrowersEnsName(): string {
+    return `borrowers.${this.rootDomain}`;
+  }
+
+  borrowerEnsName(address: string): string {
+    return `${borrowerLabel(address)}.${this.borrowersEnsName()}`;
+  }
+
+  /**
+   * The UserRegistry that holds every <label>.borrowers.<root> name. Discovered by walking the
+   * ENSv2 registry tree from the UniversalResolver's root registry (root, eth, ko-rema, borrowers).
+   */
+  async getBorrowersRegistry(): Promise<string> {
+    if (this.borrowersRegistryAddress) return this.borrowersRegistryAddress;
+    const addr = await this.withReadProvider(async (provider) => {
+      const ur = new ethers.Contract(
+        this.universalResolverAddress,
+        ["function ROOT_REGISTRY() view returns (address)"],
+        provider
+      );
+      let registry: string = await ur.ROOT_REGISTRY();
+      const labels = this.borrowersEnsName().split(".").reverse(); // eth, ko-rema, borrowers
+      for (const label of labels) {
+        const r = new ethers.Contract(registry, ENSV2_REGISTRY_ABI, provider);
+        registry = await r.getSubregistry(label);
+        if (!registry || registry === ethers.ZeroAddress) {
+          throw new Error(`${this.borrowersEnsName()} has no subregistry. Run setup:borrowers first.`);
+        }
+      }
+      return registry;
+    });
+    this.borrowersRegistryAddress = addr;
+    return addr;
+  }
+
+  /** Registry state of a borrower's label: owner is null when the name is not registered. */
+  private async borrowerNameOwner(address: string): Promise<string | null> {
+    const registryAddr = await this.getBorrowersRegistry();
+    const label = borrowerLabel(address);
+    return this.withReadProvider(async (provider) => {
+      const reg = new ethers.Contract(registryAddr, ENSV2_REGISTRY_ABI, provider);
+      const state = await reg.getState(BigInt(ethers.id(label)));
+      // Status: 0 available, 1 reserved, 2 registered. Expired names read back as available.
+      if (Number(state.status) !== 2) return null;
+      const owner: string = await reg.ownerOf(BigInt(state.tokenId));
+      return owner && owner !== ethers.ZeroAddress ? ethers.getAddress(owner) : null;
+    });
+  }
+
+  /**
+   * Makes sure `address` owns <label>.borrowers.ko-rema.eth and returns that name. Registers it
+   * with the agent key (registrar role on the borrowers registry only) when missing. The name is
+   * minted to the borrower, with no token roles, so it cannot be transferred or repointed.
+   * Throws if the label is already held by a different address (10 hex char prefix collision).
+   */
+  async ensureBorrowerName(address: string): Promise<string> {
+    const borrower = ethers.getAddress(address);
+    const name = this.borrowerEnsName(borrower);
+    const owner = await this.borrowerNameOwner(borrower);
+    if (owner) {
+      if (owner !== borrower) {
+        throw new Error(`${name} is held by another address; credit cannot be shared.`);
+      }
+      return name;
+    }
+    await this.registerBorrowerName(borrower);
+    return name;
+  }
+
+  private async registerBorrowerName(borrower: string): Promise<string> {
+    if (!this.wallet || !this.provider) {
+      throw new Error("ENSv2 writer is not configured. Set ENS_AGENT_PRIVATE_KEY in .env.");
+    }
+    const wallet = this.wallet;
+    const provider = this.provider;
+    const registryAddr = await this.getBorrowersRegistry();
+    const label = borrowerLabel(borrower);
+    const resolver = await this.findResolver(this.borrowersEnsName());
+    return this.enqueueWrite(async () => {
+      const reg = new ethers.Contract(registryAddr, ENSV2_REGISTRY_ABI, wallet);
+      // Re-check inside the queue: another call may have registered it already.
+      const state = await reg.getState(BigInt(ethers.id(label)));
+      if (Number(state.status) === 2) return "already-registered";
+      // Child names live as long as borrowers.<root> does.
+      const [parentAddr, parentLabel] = await reg.getParent();
+      const parent = new ethers.Contract(parentAddr, ENSV2_REGISTRY_ABI, provider);
+      const parentState = await parent.getState(BigInt(ethers.id(parentLabel)));
+      const expiry = BigInt(parentState.expiry);
+      await reg.register.staticCall(label, borrower, ethers.ZeroAddress, resolver, 0n, expiry);
+      const tx = await reg.register(label, borrower, ethers.ZeroAddress, resolver, 0n, expiry);
+      const rc = await tx.wait();
+      if (!rc || rc.status !== 1) throw new Error(`Borrower name registration reverted: ${tx.hash}`);
+      return rc.hash;
+    });
+  }
+
+  private async readBorrowerRecords(
+    name: string,
+    fresh: boolean
+  ): Promise<{ repaid: number; liquidated: number; lastLoan: string; updatedAt: string; recent: ClosedOutcome[] }> {
+    const keys = [
+      BORROWER_RECORD_KEYS.loansRepaid,
+      BORROWER_RECORD_KEYS.loansLiquidated,
+      BORROWER_RECORD_KEYS.lastLoan,
+      BORROWER_RECORD_KEYS.updatedAt,
+      BORROWER_RECORD_KEYS.recent,
+    ];
+    let values = await this.resolveTextKeys(name, keys, { fresh });
+    // Prefer what this process itself wrote last (RPC nodes can lag right after a write).
+    const local = this.lastWritten.get(name);
+    if (local) values = keys.map((k, i) => (local[k] !== undefined ? local[k] : values[i]));
+    const toInt = (v: string) => {
+      const n = parseInt(v || "0", 10);
+      return Number.isFinite(n) && n >= 0 ? n : 0;
+    };
+    return {
+      repaid: toInt(values[0]),
+      liquidated: toInt(values[1]),
+      lastLoan: values[2] || "",
+      updatedAt: values[3] || "",
+      recent: parseRecentOutcomes(values[4]),
+    };
+  }
+
+  /** Credit for a borrower address, read by name. exists is false when it has no credit name yet. */
+  async readBorrowerCredit(address: string): Promise<BorrowerCredit> {
+    const borrower = ethers.getAddress(address);
+    const name = this.borrowerEnsName(borrower);
+    const owner = await this.borrowerNameOwner(borrower);
+    if (!owner || owner !== borrower) {
+      return {
+        name,
+        exists: false,
+        owner,
+        loansRepaid: 0,
+        loansLiquidated: 0,
+        lastLoan: "",
+        tier: "new",
+        updatedAt: "",
+      };
+    }
+    const r = await this.readBorrowerRecords(name, false);
+    return {
+      name,
+      exists: true,
+      owner,
+      loansRepaid: r.repaid,
+      loansLiquidated: r.liquidated,
+      lastLoan: r.lastLoan,
+      tier: computeCreditTier(r.repaid, r.liquidated, r.recent),
+      updatedAt: r.updatedAt,
+    };
+  }
+
+  /**
+   * Records a loan event on the borrower's credit name (registering the name first if needed).
+   * "opened" only moves lastLoan; "repaid" and "liquidated" update the counters and the tier.
+   */
+  async recordBorrowerOutcome(
+    address: string,
+    outcome: BorrowerOutcome,
+    loanId: string | number | bigint
+  ): Promise<BorrowerOutcomeResult> {
+    const borrower = ethers.getAddress(address);
+    return this.withBorrowerLock(async () => {
+      const name = this.borrowerEnsName(borrower);
+      const ownerBefore = await this.borrowerNameOwner(borrower);
+      let registerTxHash: string | null = null;
+      if (!ownerBefore) {
+        registerTxHash = await this.registerBorrowerName(borrower);
+        if (registerTxHash === "already-registered") registerTxHash = null;
+      } else if (ownerBefore !== borrower) {
+        throw new Error(`${name} is held by another address; credit cannot be shared.`);
+      }
+
+      const cur = await this.readBorrowerRecords(name, true);
+      let { repaid, liquidated, recent } = cur;
+      if (outcome === "repaid") {
+        repaid += 1;
+        recent = [...recent, "R" as ClosedOutcome].slice(-3);
+      } else if (outcome === "liquidated") {
+        liquidated += 1;
+        recent = [...recent, "L" as ClosedOutcome].slice(-3);
+      }
+      const tier = computeCreditTier(repaid, liquidated, recent);
+      const updatedAt = new Date().toISOString();
+      const lastLoan = `${String(loanId)}:${outcome}`;
+      const written = await this.writeKeys(name, [
+        [BORROWER_RECORD_KEYS.loansRepaid, String(repaid)],
+        [BORROWER_RECORD_KEYS.loansLiquidated, String(liquidated)],
+        [BORROWER_RECORD_KEYS.lastLoan, lastLoan],
+        [BORROWER_RECORD_KEYS.creditTier, tier],
+        [BORROWER_RECORD_KEYS.recent, recent.join(",")],
+        [BORROWER_RECORD_KEYS.updatedAt, updatedAt],
+      ]);
+      return {
+        name,
+        registered: registerTxHash !== null,
+        registerTxHash,
+        recordTxHash: written?.txHash ?? null,
+        credit: {
+          name,
+          exists: true,
+          owner: borrower,
+          loansRepaid: repaid,
+          loansLiquidated: liquidated,
+          lastLoan,
+          tier,
+          updatedAt,
+        },
+      };
+    });
   }
 }
