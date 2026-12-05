@@ -89,5 +89,19 @@
       "strategyModel": "glm:glm-4.5-flash",
       "updatedAt": "2026-12-05T14:14:03.344Z"
     }
+  },
+  "chunkedLiquidationProof": {
+    "executedAt": "2026-12-05T14:40:50.400Z",
+    "loanId": 3,
+    "requestTx": "0xb7b2c3c81c12a1ef0b1e0523f8e49c2ea6b1bada91a33185e5cc01890bc84b65",
+    "approveTx": "0xd544c470f5c2fc971ef51528a008ebd0f2e0c03ee9de5bedb26d4489234a6c10",
+    "exitHealthBeforeLiquidation": 0.868,
+    "healthWarningHcsRef": "0.0.11742471#5",
+    "chunk1Tx": "0x5a575d06ff0981507af85696f93cac19225b568ee1831ad561f28da8fc26a621",
+    "chunk1HcsRef": "0.0.11742471#6",
+    "chunk2Tx": "0x3e10b61201548d0b72b8d272e1efc1407205a84b683f15811128686612b3d801",
+    "chunk2HcsRef": "0.0.11742471#7",
+    "finalStatus": "LIQUIDATED",
+    "badDebtUsdc": "0.00"
   }
 }

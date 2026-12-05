@@ -12,6 +12,7 @@
     "e2e:live": "tsx ../scripts/run-live-e2e.ts",
     "verify:live": "tsx ../scripts/verify-live.ts",
     "demo:attack": "tsx ../scripts/replay-bonzo-attack.ts",
+    "demo:liquidate": "tsx ../scripts/run-live-liquidation.ts",
     "demo:drain": "tsx ../scripts/simulate-depth-drain.ts"
   },
   "dependencies": {

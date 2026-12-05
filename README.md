@@ -108,6 +108,11 @@ npm --workspace=agent run demo:attack
   - Testnet `MockOracle` `1e30` Spike: [`0x515a7221ae798ae74a3dc809a95e1728907b5748e8eda0d0b123f0a2f2c77891`](https://hashscan.io/testnet/transaction/0x515a7221ae798ae74a3dc809a95e1728907b5748e8eda0d0b123f0a2f2c77891)
   - Exploit Borrow Attempt (`Loan #2`): [`0x567e2116dc978d0c63b0f65f56854a002de9e4f774eb3faf40b815a8069f2bf3`](https://hashscan.io/testnet/transaction/0x567e2116dc978d0c63b0f65f56854a002de9e4f774eb3faf40b815a8069f2bf3)
   - Live HCS Circuit-Breaker Proof: [`0.0.11742474#1`](https://hashscan.io/testnet/topic/0.0.11742474) (`exitQuoteUsdc: $1.7568` vs `oracleValueUsdc: 2.5e24` → `Loan #2 REJECTED`, `SAUCE` market paused on-chain)
+- **Live Multi-Chunk Liquidation Proof (`Loan #3`, `1,000 tHBARX → $40 tUSDC`, Exit Health `0.868 → LIQUIDATED`, `$0.00` Bad Debt):**
+  - Request & Approval (`0.0.11742471#4`): [`0xb7b2c3c8...`](https://hashscan.io/testnet/transaction/0xb7b2c3c81c12a1ef0b1e0523f8e49c2ea6b1bada91a33185e5cc01890bc84b65) / [`0xd544c470...`](https://hashscan.io/testnet/transaction/0xd544c470f5c2fc971ef51528a008ebd0f2e0c03ee9de5bedb26d4489234a6c10)
+  - HCS `HEALTH_WARNING`: [`0.0.11742471#5`](https://hashscan.io/testnet/topic/0.0.11742471)
+  - Chunk 1/2 (`600 tHBARX`, `0.0.11742471#6`, remaining debt `$14.59`): [`0x5a575d06...`](https://hashscan.io/testnet/transaction/0x5a575d06ff0981507af85696f93cac19225b568ee1831ad561f28da8fc26a621)
+  - Chunk 2/2 (`400 tHBARX`, `0.0.11742471#7`, debt `$0.00`, `LIQUIDATED`): [`0x3e10b612...`](https://hashscan.io/testnet/transaction/0x3e10b61201548d0b72b8d272e1efc1407205a84b683f15811128686612b3d801)
 - **Live HCS Audit Topics:**
   - `agent.ko-rema.eth`: [`0.0.11742470`](https://hashscan.io/testnet/topic/0.0.11742470)
   - `hbarx.ko-rema.eth`: [`0.0.11742471`](https://hashscan.io/testnet/topic/0.0.11742471)
