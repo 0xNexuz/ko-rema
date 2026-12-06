@@ -4,7 +4,7 @@
 
 Ko-Rema is an AI lending agent on Hedera. You deposit HBARX, HBAR or SAUCE and borrow USDC. Before it lends, and while your loan is open, the agent asks one question every lender skips: **is this price real?** It checks the exchanges, the real SaucerSwap sell quote for your exact size, and what it would cost someone to fake the price, then acts differently depending on the answer.
 
-**[Try to fool it →](https://korema.vercel.app/lab)** Six attacks and market events, decided live by the agent next to what a naive lender does.
+**[Watch the 3 minute demo](https://youtu.be/ggGbF9sY0zw)** · **[Try to fool it →](https://korema.vercel.app/lab)** Six attacks and market events, decided live by the agent next to what a naive lender does.
 
 **Live app:** [korema.vercel.app](https://korema.vercel.app) · **Repository:** [0xNexuz/ko-rema](https://github.com/0xNexuz/ko-rema) · **Agent status:** [ko-rema-agent.onrender.com/health](https://ko-rema-agent.onrender.com/health)
 
