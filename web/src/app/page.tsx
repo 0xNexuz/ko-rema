@@ -18,6 +18,7 @@ import { ExitSheet } from "@/components/art/ExitSheet";
 import { BorrowBand } from "@/components/art/BorrowBand";
 import { PixelAgent, PixelWindow, type AgentMood } from "@/components/art/PixelAgent";
 import { AgentActivity, HowItDecides } from "@/components/HowItDecides";
+import { ClosingCta, EnsSection, Faq, MainnetProof, UseItSection } from "@/components/LandingSections";
 import { Corners, DataBox, Notice } from "@/components/ui";
 import { Reveal } from "@/lib/motion";
 
@@ -417,10 +418,6 @@ export default function BorrowPage() {
         <HowItDecides />
       </Reveal>
 
-      <Reveal>
-        <AgentActivity />
-      </Reveal>
-
       {ensPaused && (
         <div role="alert" className="box fade-up overflow-hidden bg-signal text-paper">
           <div className="hazard hazard-slide h-3 w-full text-ink" aria-hidden />
@@ -562,6 +559,7 @@ export default function BorrowPage() {
               )}
             </div>
 
+            {address && (
             <button onClick={handleOnChainRequest} disabled={ensPaused || loan?.stage === "approve" || loan?.stage === "request"} className="btn btn-borrow w-full !py-3.5">
               {ensPaused ? (
                 `${sym} is paused`
@@ -577,6 +575,7 @@ export default function BorrowPage() {
                 </>
               )}
             </button>
+            )}
 
             {loan && (
               <div ref={loanRef}>
@@ -719,6 +718,25 @@ export default function BorrowPage() {
           )}
         </div>
       </section>
+
+      <Reveal>
+        <MainnetProof />
+      </Reveal>
+      <Reveal>
+        <AgentActivity />
+      </Reveal>
+      <Reveal>
+        <EnsSection />
+      </Reveal>
+      <Reveal>
+        <UseItSection />
+      </Reveal>
+      <Reveal>
+        <Faq />
+      </Reveal>
+      <Reveal>
+        <ClosingCta />
+      </Reveal>
     </div>
   );
 }
