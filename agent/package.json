@@ -13,6 +13,7 @@
     "set:agent-identity": "tsx ../scripts/set-agent-identity.ts",
     "find:by-name": "tsx ../scripts/find-by-name.ts",
     "register:ensv2-mainnet": "tsx ../scripts/register-ensv2-mainnet.ts",
+    "proof:mainnet": "tsx ../scripts/mainnet-proof.ts",
     "e2e:live": "tsx ../scripts/run-live-e2e.ts",
     "verify:live": "tsx ../scripts/verify-live.ts",
     "demo:attack": "tsx ../scripts/replay-bonzo-attack.ts",

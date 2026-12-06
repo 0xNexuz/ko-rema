@@ -1,0 +1,62 @@
+{
+  "network": "hedera-mainnet",
+  "txs": {
+    "agentAssociate": "0.0.10978937@1796520570.191283625",
+    "swapHbarToUsdc": "0xc1d397e1cd2eb6732404cc846e77d3a0187d43a2222ac8642503d6bbeab140e4",
+    "deployLoanBook": "0xa2413264cad3d65f07ebd65a2512cab8e1b3336da1a47948a992e7137b40915d",
+    "associateUsdc": "0xf7e516a6c15f59410eb1ce96bed60c57fb3eb3f959b5aa1878d81d7dd4fcc85b",
+    "associateWhbar": "0xd5f9162b9a278307da866cf7f72fc4b498f7bba8892307d3987b8dc1589bf4b8",
+    "configureMarket": "0x24f0d90967c0ff8c2f274740967c2acc40beeb502f23e0788c4dddc2a9c507e9",
+    "fundBorrower": "0.0.10978937@1796520841.199816744",
+    "borrowerAssociate": "0.0.10978945@1796520846.490587734",
+    "wrapHbar": "0xb10e3881125772254a9508cbc32d75e75b83cdc11b630190e2bcd14762b23c9a",
+    "approvePool": "0xa8911e1765635e1e048dcc0d483b4b0bc4fcfcf57a613141bb96347923ef2161",
+    "fundLiquidity": "0x066504b634b8bfb9d8e933fc2629832f765db8b007dad63590016af290db2f01",
+    "approveCollateral": "0x65274207c6b0e62d34e919d90a1f107a2d0021800d670d0a0ec8e08a25635770",
+    "requestLoan": "0x2a735aa8eb454ec86063f47684de69dba0690c1394271b9589698bc5ac7ae33c",
+    "underwrite": "0xaec92d5064e4f62e5bf00c308b089121806103a66f2efb89acb014d67ef64a41",
+    "liquidationCheck": "0x2409a40b1013d65e6c9362389cc2a55295deb5f0fb0bbbdbe4b9b949017219e1",
+    "approveRepay": "0x8996c1ea798eb51e046d08ac7fa8fd8a14a5ea189abe06abbb3264e8aadf531f",
+    "repay": "0x2c1e025f2cf2e1af647ae91b4faa46e8051c54e6371a2bc5deee2bd8846d368f",
+    "recoverPool1": "0x59dffb3df026f5d6b9eeb9ea3f47e12fe9e6d57ec3f8598b987ddb5d0e3ccd07",
+    "recoverPool": "0xe741531926d8e04293243942095983eebd6253703ed23d1ad5817f6e8eb0cba3"
+  },
+  "agent": {
+    "evm": "0x40e37983b7A57Ae65bf3e5774D2Eeb226797f7aF",
+    "account": "0.0.10978937"
+  },
+  "swap": {
+    "hbarIn": 55,
+    "quotedUsdc": 2.826904,
+    "usdcBalanceAfter": 2.826904
+  },
+  "loanBook": "0x4FA25224F093D1887B029b6866f06CBE1226A459",
+  "borrower": {
+    "evm": "0x8F91f2d1635807dcDCe0D947A51F1779C55Eba9A",
+    "account": "0.0.10978945"
+  },
+  "loanId": 1,
+  "hcsTopic": "0.0.10978953",
+  "openingHealthUsed": 1.12,
+  "baseLtvUsed": 7600,
+  "underwrite": {
+    "action": "DOWNSIZE_APPROVE",
+    "approvedUsdc": 1.17702,
+    "oracleSource": 0.05117,
+    "exitUsdc": 1.634069,
+    "reason": "Exit quote $1.63 is below oracle $1.64. Max safe loan $1.18 is below requested $1.50.",
+    "hcsRef": "0.0.10978953#1",
+    "model": "glm:glm-4.5-flash"
+  },
+  "defense": {
+    "at": "2026-12-06T01:41:50.438Z",
+    "decisions": [],
+    "liquidations": []
+  },
+  "liquidationCheck": {
+    "chunkWhbar": 4,
+    "quotedUsdc": 0.203751,
+    "minOutUsdc": 0.197638,
+    "note": "Manual integration check of the LoanBook -> SaucerSwap liquidation path, not an AI decision."
+  }
+}

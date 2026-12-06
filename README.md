@@ -105,6 +105,25 @@ Everything below ran on Hedera testnet and can be checked on HashScan.
 
 ---
 
+## Live on Hedera Mainnet
+
+The testnet app is where you try it. To prove the same code works with real money and the real SaucerSwap router, the agent ran one small loan end to end on **Hedera mainnet** (a few dollars, our own wallets). Every step below is a real mainnet transaction.
+
+| Step | What happened | Proof |
+|---|---|---|
+| Agent buys its pool money | The agent swapped 55 HBAR for 2.83 USDC through the real SaucerSwap V2 router | [swap](https://hashscan.io/mainnet/transaction/0xc1d397e1cd2eb6732404cc846e77d3a0187d43a2222ac8642503d6bbeab140e4) |
+| Contract | `LoanBook` deployed on mainnet with real USDC, a WHBAR market and the real SaucerSwap router | [`0x4FA25224F093D1887B029b6866f06CBE1226A459`](https://hashscan.io/mainnet/contract/0x4FA25224F093D1887B029b6866f06CBE1226A459) · [deploy](https://hashscan.io/mainnet/transaction/0xa2413264cad3d65f07ebd65a2512cab8e1b3336da1a47948a992e7137b40915d) |
+| Pool | 2.4 USDC put in | [fund](https://hashscan.io/mainnet/transaction/0x066504b634b8bfb9d8e933fc2629832f765db8b007dad63590016af290db2f01) |
+| Borrow | A fresh wallet wrapped 32 HBAR into WHBAR and asked for 1.50 USDC | [request](https://hashscan.io/mainnet/transaction/0x2a735aa8eb454ec86063f47684de69dba0690c1394271b9589698bc5ac7ae33c) |
+| Agent decides | The agent's normal underwriting code (exchange prices, real QuoterV2 quote, GLM) logged its reason to a mainnet HCS topic first, then cut the loan to **1.18 USDC**: "Exit quote $1.63 is below oracle $1.64. Max safe loan $1.18 is below requested $1.50." | [decision](https://hashscan.io/mainnet/transaction/0xaec92d5064e4f62e5bf00c308b089121806103a66f2efb89acb014d67ef64a41) · [HCS topic 0.0.10978953](https://hashscan.io/mainnet/topic/0.0.10978953) |
+| Agent defends | The defense loop checked the live loan (exit health about 1.18, above its 1.15 warning line) and correctly did nothing | (no transaction, by design) |
+| Liquidation path | A manual check, not an AI decision: `LoanBook.liquidateChunk` sold 4 WHBAR of the collateral through the real SaucerSwap router, proving the contract's liquidation path works on mainnet | [sale](https://hashscan.io/mainnet/transaction/0x2409a40b1013d65e6c9362389cc2a55295deb5f0fb0bbbdbe4b9b949017219e1) |
+| Repay | The borrower repaid the rest and got the remaining collateral back | [repay](https://hashscan.io/mainnet/transaction/0x2c1e025f2cf2e1af647ae91b4faa46e8051c54e6371a2bc5deee2bd8846d368f) |
+
+For this run the loan was opened closer to the edge than the app allows (opening health target 1.12, base LTV 76%) so the defense loop would have a live loan to watch; the app itself uses 1.25. Script: [`scripts/mainnet-proof.ts`](scripts/mainnet-proof.ts), full record: [`contracts/deployments.hederaMainnet.json`](contracts/deployments.hederaMainnet.json).
+
+---
+
 ## Sponsor technology
 
 ### Hedera: Smartest DeFi Agent
