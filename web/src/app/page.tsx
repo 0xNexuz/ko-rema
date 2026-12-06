@@ -341,7 +341,7 @@ export default function BorrowPage() {
             <span>Autonomous credit agent</span>
             <span className="inline-flex items-center gap-2 text-signal">
               <span className="h-2 w-2 bg-signal" />
-              ENSv2-gated
+              Rulebook on ENS
             </span>
           </div>
 
