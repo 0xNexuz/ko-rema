@@ -32,7 +32,7 @@ export class MirrorNodeAdapter {
   async fetchTopicMessages(topicId: string, limit = 50): Promise<MirrorHcsMessage[]> {
     if (!topicId || topicId === "0.0.0") return [];
     try {
-      const url = `${this.mirrorBaseUrl}/api/v1/topics/${encodeURIComponent(topicId)}/messages?limit=${limit}&order=asc`;
+      const url = `${this.mirrorBaseUrl}/api/v1/topics/${encodeURIComponent(topicId)}/messages?limit=${limit}&order=desc`;
       const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
       if (!res.ok) return [];
       const data = (await res.json()) as { messages?: RawMirrorMessage[] };

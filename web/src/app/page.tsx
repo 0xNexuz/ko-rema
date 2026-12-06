@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ethers } from "ethers";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Check, ExternalLink, Loader2 } from "lucide-react";
 import {
   ERC20_MINIMAL_ABI,
   LOAN_BOOK_ABI,
@@ -10,30 +10,64 @@ import {
   MarketKey,
   ValuationDecision,
 } from "@ko-rema/shared";
-import { fetchMarkets, fetchQuote, MarketWithEns, requestFaucet, startAttackReplay } from "@/lib/api";
+import { fetchMarkets, fetchPositions, fetchQuote, MarketWithEns, requestFaucet, startAttackReplay } from "@/lib/api";
 import { ENS_ROOT_DOMAIN, resolveMarketFromEnsV2 } from "@/lib/ensv2";
+import { reasonSentence, verdictHeadline } from "@/lib/plain";
 import { useWallet } from "@/components/WalletProvider";
 import { ExitSheet } from "@/components/art/ExitSheet";
 import { BorrowBand } from "@/components/art/BorrowBand";
 import { PixelAgent, PixelWindow, type AgentMood } from "@/components/art/PixelAgent";
+import { AgentActivity, HowItDecides } from "@/components/HowItDecides";
 import { Corners, DataBox, Notice } from "@/components/ui";
 import { Reveal } from "@/lib/motion";
 
 const MARKET_KEYS: MarketKey[] = ["hbarx", "hbar", "sauce"];
+const HASHSCAN = "https://hashscan.io/testnet";
 
 /** Turns wallet and chain errors into one plain sentence for the page. */
 function plainTxError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
   if (/user (rejected|denied)|ACTION_REJECTED|4001/i.test(msg)) return "You cancelled the request in your wallet.";
   if (/insufficient (funds|balance)|INSUFFICIENT_PAYER_BALANCE/i.test(msg)) {
-    return "Your wallet doesn't have enough testnet HBAR for gas. Use 'Get test tokens' first.";
+    return "Your wallet doesn't have enough testnet HBAR for gas. Get test tokens first.";
   }
   if (/MarketPaused/i.test(msg)) return "This market is paused right now, so new loans can't be opened.";
   if (/TransferFailed|transfer amount exceeds|balance/i.test(msg)) {
-    return "Your wallet doesn't hold enough of this collateral. Use 'Get test tokens' first.";
+    return "Your wallet doesn't hold enough of this collateral. Get test tokens first.";
   }
   if (/network|chain|296/i.test(msg)) return "Switch your wallet to Hedera Testnet and try again.";
   return "The request didn't go through. Please try again.";
+}
+
+const THINKING = [
+  "Asking Coinbase, KuCoin, Gate and MEXC for the price",
+  "Asking SaucerSwap what your amount really sells for",
+  "Working out what it would cost to fake this price",
+  "Checking your credit name on ENS",
+  "The AI is choosing terms inside the rulebook",
+];
+
+type LoanStage = "approve" | "request" | "deciding" | "approved" | "rejected" | "failed";
+interface LoanTrack {
+  stage: LoanStage;
+  symbol: string;
+  collateral: string;
+  approveTx?: string;
+  requestTx?: string;
+  loanId?: number;
+  approvedUsdc?: number;
+  hcsRef?: string;
+  message?: string;
+}
+
+type ReplayStage = "starting" | "waiting" | "refused" | "failed";
+interface ReplayTrack {
+  stage: ReplayStage;
+  loanId?: number;
+  spikeTx?: string;
+  requestTx?: string;
+  hcsRef?: string;
+  message?: string;
 }
 
 export default function BorrowPage() {
@@ -47,24 +81,25 @@ export default function BorrowPage() {
   const [requestedUsdc, setRequestedUsdc] = useState<string>("120");
   const [decision, setDecision] = useState<ValuationDecision | null>(null);
   const [loadingQuote, setLoadingQuote] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [txBanner, setTxBanner] = useState<{
-    tone: "emerald" | "rose";
-    title: string;
-    detail: string;
-  } | null>(null);
+  const [thinkStep, setThinkStep] = useState(0);
   const [apiError, setApiError] = useState<string | null>(null);
 
-  const selectedEnsName = `${marketKey}.${ENS_ROOT_DOMAIN}`;
+  const [balance, setBalance] = useState<number | null>(null);
+  const [faucetBusy, setFaucetBusy] = useState(false);
+  const [faucetNote, setFaucetNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [loan, setLoan] = useState<LoanTrack | null>(null);
+  const [replay, setReplay] = useState<ReplayTrack | null>(null);
+  const loanRef = useRef<HTMLDivElement>(null);
 
-  // Load-bearing ENSv2 direct resolution (gates borrowing directly from on-chain ENSv2 state)
+  const selectedEnsName = `${marketKey}.${ENS_ROOT_DOMAIN}`;
+  const sym = marketKey.toUpperCase();
+
   const loadDirectEns = useCallback(async () => {
     try {
       const rec = await resolveMarketFromEnsV2(selectedEnsName);
       setEnsDirectRecord(rec);
       setEnsResolveError(null);
     } catch {
-      // Keep the last good record on a failed refresh; only show an error if we never had one.
       setEnsDirectRecord((prev) => (prev?.ensName === selectedEnsName ? prev : null));
       setEnsResolveError(`Couldn't read ${selectedEnsName} from ENS just now.`);
     }
@@ -89,12 +124,7 @@ export default function BorrowPage() {
     }
     setLoadingQuote(true);
     try {
-      const res = await fetchQuote({
-        marketKey,
-        collateralAmount: col,
-        requestedUsdc: req,
-        borrower: address ?? undefined,
-      });
+      const res = await fetchQuote({ marketKey, collateralAmount: col, requestedUsdc: req, borrower: address ?? undefined });
       setDecision(res.decision);
       setApiError(null);
     } catch (err) {
@@ -108,13 +138,9 @@ export default function BorrowPage() {
   useEffect(() => {
     loadDirectEns();
   }, [loadDirectEns]);
-
   useEffect(() => {
     loadMarkets();
   }, [loadMarkets]);
-
-  // Keep the market status live: the ENS record and the agent's market view are re-read every
-  // 10 seconds, so a pause (or a reopen) shows up without reloading the page.
   useEffect(() => {
     const t = setInterval(() => {
       if (document.visibilityState !== "visible") return;
@@ -123,18 +149,85 @@ export default function BorrowPage() {
     }, 10_000);
     return () => clearInterval(t);
   }, [loadDirectEns, loadMarkets]);
-
   useEffect(() => {
     const t = setTimeout(refreshQuote, 350);
     return () => clearTimeout(t);
   }, [refreshQuote]);
 
-  const activeMarket = markets.find((m) => m.key === marketKey);
+  // Walk through the agent's checks while it works, so the wait shows what it is doing.
+  useEffect(() => {
+    if (!loadingQuote) return;
+    setThinkStep(0);
+    const t = setInterval(() => setThinkStep((s) => Math.min(s + 1, THINKING.length - 1)), 1100);
+    return () => clearInterval(t);
+  }, [loadingQuote]);
 
-  // ENSv2 status=paused immediately gates borrowing in the UI without trusting the backend
+  const activeMarket = markets.find((m) => m.key === marketKey);
   const ensPaused = ensDirectRecord?.status === "paused";
-  const discoveredLoanBook =
-    ensDirectRecord?.loanbook || "";
+  const discoveredLoanBook = ensDirectRecord?.loanbook || "";
+
+  const loadBalance = useCallback(async () => {
+    if (!signer || !address || !activeMarket) {
+      setBalance(null);
+      return;
+    }
+    try {
+      const token = new ethers.Contract(activeMarket.tokenAddress, ERC20_MINIMAL_ABI, signer);
+      const raw: bigint = await token.balanceOf(address);
+      setBalance(Number(ethers.formatUnits(raw, activeMarket.decimals)));
+    } catch {
+      setBalance(null);
+    }
+  }, [signer, address, activeMarket]);
+
+  useEffect(() => {
+    loadBalance();
+  }, [loadBalance]);
+
+  // Follow a submitted loan until the agent has decided on chain.
+  useEffect(() => {
+    if (!loan || loan.stage !== "deciding" || !address) return;
+    let alive = true;
+    const t = setInterval(async () => {
+      try {
+        const res = await fetchPositions(address);
+        const p = res.positions.find((x) => x.loanId === loan.loanId);
+        if (!alive || !p || p.status === "PENDING" || p.status === "NONE") return;
+        if (p.status === "REJECTED") {
+          setLoan((l) => l && { ...l, stage: "rejected", hcsRef: p.hcsRef });
+        } else {
+          setLoan((l) => l && { ...l, stage: "approved", approvedUsdc: p.principalUsdc, hcsRef: p.hcsRef });
+          loadBalance();
+        }
+      } catch {
+        /* keep polling */
+      }
+    }, 4000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [loan, address, loadBalance]);
+
+  // Follow the replayed attack until the agent has refused it.
+  useEffect(() => {
+    if (!replay || replay.stage !== "waiting" || replay.loanId == null) return;
+    let alive = true;
+    const t = setInterval(async () => {
+      try {
+        const res = await fetchPositions();
+        const p = res.positions.find((x) => x.loanId === replay.loanId);
+        if (!alive || !p || p.status === "PENDING" || p.status === "NONE") return;
+        setReplay((r) => r && { ...r, stage: "refused", hcsRef: p.hcsRef });
+      } catch {
+        /* keep polling */
+      }
+    }, 4000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [replay]);
 
   async function handleOnChainRequest() {
     if (ensPaused) return;
@@ -142,59 +235,43 @@ export default function BorrowPage() {
       await connectHashPack();
       return;
     }
-    if (!discoveredLoanBook || discoveredLoanBook === ethers.ZeroAddress) {
-      setTxBanner({
-        tone: "rose",
-        title: "Loan contract not found yet",
-        detail: `The app reads the loan contract address from ${selectedEnsName} on ENS and couldn't get it just now. Please try again in a moment.`,
-      });
+    if (!discoveredLoanBook || discoveredLoanBook === ethers.ZeroAddress || !activeMarket) {
+      setLoan({ stage: "failed", symbol: sym, collateral: collateralAmount, message: "Still loading the market from ENS. Try again in a few seconds." });
       return;
     }
-    if (!activeMarket) {
-      setTxBanner({
-        tone: "rose",
-        title: "Market data still loading",
-        detail: "Give the live quote a moment to load, then try again.",
-      });
-      return;
-    }
-
-    setSubmitting(true);
-    setTxBanner(null);
+    const base: LoanTrack = { stage: "approve", symbol: sym, collateral: collateralAmount };
+    setLoan(base);
+    setTimeout(() => loanRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
     try {
       const colRaw = ethers.parseUnits(collateralAmount, activeMarket.decimals);
       const reqRaw = ethers.parseUnits(requestedUsdc, 6);
-
       const token = new ethers.Contract(activeMarket.tokenAddress, ERC20_MINIMAL_ABI, signer);
       const allowance: bigint = await token.allowance(address, discoveredLoanBook);
+      let approveTx: string | undefined;
       if (allowance < colRaw) {
-        const approveTx = await token.approve(discoveredLoanBook, colRaw);
-        await approveTx.wait();
+        const tx = await token.approve(discoveredLoanBook, colRaw);
+        await tx.wait();
+        approveTx = tx.hash;
       }
-
+      setLoan({ ...base, stage: "request", approveTx });
       const loanBook = new ethers.Contract(discoveredLoanBook, LOAN_BOOK_ABI, signer);
       const reqTx = await loanBook.requestLoan(activeMarket.tokenAddress, colRaw, reqRaw);
       const rc = await reqTx.wait();
-
-      setTxBanner({
-        tone: "emerald",
-        title: `Loan request broadcast on Hedera (tx ${(rc?.hash ?? reqTx.hash).slice(0, 14)}...)`,
-        detail:
-          "Ko-Rema Loop 1 is underwriting your request against live SaucerSwap exit liquidity, logging to HCS, and executing approveLoan/rejectLoan on-chain.",
-      });
+      let loanId: number | undefined;
+      for (const log of rc?.logs ?? []) {
+        try {
+          const parsed = loanBook.interface.parseLog(log);
+          if (parsed?.name === "LoanRequested") loanId = Number(parsed.args.loanId);
+        } catch {
+          /* other contract's log */
+        }
+      }
+      setLoan({ ...base, stage: "deciding", approveTx, requestTx: rc?.hash ?? reqTx.hash, loanId });
+      loadBalance();
     } catch (err) {
-      setTxBanner({
-        tone: "rose",
-        title: "Loan request not sent",
-        detail: plainTxError(err),
-      });
-    } finally {
-      setSubmitting(false);
+      setLoan({ ...base, stage: "failed", message: plainTxError(err) });
     }
   }
-
-  const [faucetBusy, setFaucetBusy] = useState(false);
-  const [replayBusy, setReplayBusy] = useState(false);
 
   async function handleFaucet() {
     if (!address) {
@@ -202,61 +279,56 @@ export default function BorrowPage() {
       return;
     }
     setFaucetBusy(true);
-    setTxBanner(null);
+    setFaucetNote(null);
     try {
       const r = await requestFaucet({ address, marketKey });
-      setTxBanner({
-        tone: "emerald",
-        title: `Sent ${r.amount.toLocaleString("en-US")} test ${r.symbol} to your wallet`,
-        detail:
-          (r.gasHbar > 0 ? `Plus ${r.gasHbar} testnet HBAR for gas. ` : "") +
-          `Token contract ${r.tokenAddress}. Now deposit it and request a loan.`,
+      setFaucetNote({
+        ok: true,
+        text: `${r.amount.toLocaleString("en-US")} test ${r.symbol}${r.gasHbar > 0 ? ` and ${r.gasHbar} HBAR for gas` : ""} are in your wallet. Now ask for a loan below.`,
       });
+      setTimeout(loadBalance, 3000);
     } catch (err) {
-      setTxBanner({ tone: "rose", title: "Test tokens not sent", detail: err instanceof Error ? err.message : "Please try again in a minute." });
+      setFaucetNote({ ok: false, text: err instanceof Error ? err.message : "Please try again in a minute." });
     } finally {
       setFaucetBusy(false);
     }
   }
 
   async function handleReplay() {
-    setReplayBusy(true);
-    setTxBanner(null);
+    setReplay({ stage: "starting" });
     try {
       const r = await startAttackReplay();
-      setDecision(null);
-      setMarketKey("sauce");
-      setTxBanner({
-        tone: "emerald",
-        title: `Bonzo attack replay started: loan #${r.loanId} asks $500 for 250 SAUCE`,
-        detail:
-          "The testnet oracle now says SAUCE is worth a fortune. Watch the agent refuse the loan and pause SAUCE within a few seconds, then check the audit log.",
-      });
+      setReplay({ stage: "waiting", loanId: r.loanId, spikeTx: r.oracleSpikeTxHash, requestTx: r.requestLoanTxHash });
     } catch (err) {
-      setTxBanner({ tone: "rose", title: "Replay not started", detail: err instanceof Error ? err.message : "Please try again in a minute." });
-    } finally {
-      setReplayBusy(false);
+      setReplay({ stage: "failed", message: err instanceof Error ? err.message : "Please try again in a minute." });
     }
   }
 
-  const mood: AgentMood = !decision
+  const mood: AgentMood = loadingQuote && !decision
     ? "idle"
-    : decision.action === "REJECT"
-      ? "stop"
-      : decision.action === "DOWNSIZE_APPROVE"
-        ? "warn"
-        : "ok";
-  const verdict = decision
-    ? decision.action === "APPROVE"
-      ? `Approved: $${decision.approvedUsdc.toFixed(2)} USDC`
-      : decision.action === "DOWNSIZE_APPROVE"
-        ? `Downsized: $${decision.approvedUsdc.toFixed(2)} USDC (requested $${decision.requestedUsdc.toFixed(2)})`
-        : `Rejected: ${decision.reasonCode}`
+    : !decision
+      ? "idle"
+      : decision.action === "REJECT"
+        ? "stop"
+        : decision.action === "DOWNSIZE_APPROVE"
+          ? "warn"
+          : "ok";
+  const headline = decision
+    ? verdictHeadline(decision)
     : loadingQuote
-      ? "Checking the exit on SaucerSwap..."
+      ? "Thinking..."
       : apiError
-        ? "Agent offline. No live quote."
-        : "Enter amounts to get a quote.";
+        ? "The agent is waking up"
+        : "Enter an amount to ask the agent";
+
+  const hasTokens = (balance ?? 0) > 0;
+  const steps = [
+    { label: "Connect a wallet", done: !!address },
+    { label: `Get free test ${sym}`, done: hasTokens },
+    { label: "Ask the agent", done: !!decision },
+    { label: "Sign and receive USDC", done: loan?.stage === "approved" },
+  ];
+  const offer = decision && decision.action !== "REJECT" ? decision.approvedUsdc : 0;
 
   return (
     <div className="space-y-10 sm:space-y-14">
@@ -341,22 +413,25 @@ export default function BorrowPage() {
         </div>
       </section>
 
-      {/* Load-bearing ENSv2 circuit breaker banner */}
+      <Reveal>
+        <HowItDecides />
+      </Reveal>
+
+      <Reveal>
+        <AgentActivity />
+      </Reveal>
+
       {ensPaused && (
         <div role="alert" className="box fade-up overflow-hidden bg-signal text-paper">
           <div className="hazard hazard-slide h-3 w-full text-ink" aria-hidden />
           <div className="flex items-start gap-4 p-4 sm:p-5">
             <PixelAgent mood="stop" className="h-14 w-auto shrink-0" />
             <div>
-              <div className="font-display text-3xl uppercase leading-none sm:text-4xl">
-                Market paused.
-              </div>
-              <p className="label mt-2 leading-relaxed">
-                {selectedEnsName} → status=paused
-              </p>
-              <p className="mt-2 max-w-[70ch] font-mono text-xs leading-relaxed">
-                Borrowing is switched off by the on-chain ENSv2 text record the agent wrote under
-                its Enhanced Access Control (EAC) role. This gate works without the backend API.
+              <div className="font-display text-3xl uppercase leading-none sm:text-4xl">{sym} is paused.</div>
+              <p className="mt-2 max-w-[70ch] text-[15px] leading-relaxed">
+                The agent saw a price it did not trust and switched {sym} off, on the loan contract and on
+                its ENS name {selectedEnsName}. It reopens by itself once the prices agree again. Pick another
+                market to borrow now.
               </p>
             </div>
           </div>
@@ -367,36 +442,32 @@ export default function BorrowPage() {
         <BorrowBand />
       </Reveal>
 
-      <div className="space-y-3 empty:hidden">
-        {walletError && (
-          <Notice tone="stop" title="Wallet">
-            {walletError}
-          </Notice>
-        )}
-        {apiError && (
-          <Notice tone="warn" title="Agent not reachable">
-            Quotes and market prices come from the Ko-Rema agent, which is not answering right
-            now. Details: {apiError}
-          </Notice>
-        )}
-        {txBanner && (
-          <Notice tone={txBanner.tone === "rose" ? "stop" : "ok"} title={txBanner.title}>
-            {txBanner.detail}
-          </Notice>
-        )}
-      </div>
+      {walletError && (
+        <Notice tone="stop" title="Wallet">
+          {walletError}
+        </Notice>
+      )}
 
-      <section id="borrow" className="grid scroll-mt-32 gap-6 lg:grid-cols-12">
-        {/* Left: request form */}
-        <Reveal className="lg:col-span-5">
-          <div className="box h-full space-y-5 bg-paper p-5 sm:p-6">
-            <div className="flex flex-wrap items-end justify-between gap-2 border-b-[1.5px] border-ink pb-4">
-              <h2 className="font-display text-3xl uppercase leading-none">
-                1. Collateral
-              </h2>
-              <span className="font-mono text-[11px] text-ink/70">{selectedEnsName}</span>
-            </div>
+      <section id="borrow" className="scroll-mt-32 space-y-5">
+        <div className="flex flex-wrap items-end justify-between gap-3 border-b-[1.5px] border-ink pb-3">
+          <h2 className="font-display text-4xl uppercase leading-none sm:text-5xl">Borrow on testnet</h2>
+          <span className="label text-ink/70">Free test tokens. Real agent. Real Hedera transactions.</span>
+        </div>
 
+        <ol className="grid grid-cols-2 gap-px border-[1.5px] border-ink bg-ink sm:grid-cols-4">
+          {steps.map((s, i) => (
+            <li key={s.label} className={`flex items-center gap-2.5 px-3.5 py-3 ${s.done ? "bg-ink text-paper" : "bg-paper"}`}>
+              <span className={`flex h-6 w-6 shrink-0 items-center justify-center border-[1.5px] font-mono text-[11px] ${s.done ? "border-paper bg-borrow text-ink" : "border-ink"}`}>
+                {s.done ? <Check className="h-3.5 w-3.5" /> : i + 1}
+              </span>
+              <span className="text-[13px] font-semibold leading-tight">{s.label}</span>
+            </li>
+          ))}
+        </ol>
+
+        <div className="grid gap-6 lg:grid-cols-12">
+          {/* Left: what you put in */}
+          <div className="box space-y-5 bg-paper p-5 sm:p-6 lg:col-span-5">
             <div className="grid grid-cols-3" role="radiogroup" aria-label="Collateral market">
               {MARKET_KEYS.map((k) => {
                 const m = markets.find((x) => x.key === k);
@@ -411,309 +482,408 @@ export default function BorrowPage() {
                       if (k !== marketKey) {
                         setMarketKey(k);
                         setDecision(null);
+                        setFaucetNote(null);
                       }
                     }}
                     className={`-ml-[1.5px] border-[1.5px] border-ink p-3 text-left transition-colors duration-200 first:ml-0 ${
                       selected ? "bg-ink text-paper" : "bg-paper hover:bg-paperDeep"
                     }`}
                   >
-                    <div className="font-display text-xl uppercase leading-none">
-                      {k.toUpperCase()}
-                    </div>
-                    <div
-                      className={`mt-1.5 font-mono text-[11px] ${selected ? "text-paper/75" : "text-ink/65"}`}
-                    >
-                      {m ? `$${m.exitPriceUsd.toFixed(4)}` : "no price"}
+                    <div className="font-display text-xl uppercase leading-none">{k.toUpperCase()}</div>
+                    <div className={`mt-1.5 font-mono text-[11px] ${selected ? "text-paper/75" : "text-ink/65"}`}>
+                      {m ? `$${m.exitPriceUsd.toFixed(4)}` : "loading..."}
                     </div>
                   </button>
                 );
               })}
             </div>
 
-            {/* Direct ENSv2 discovery box */}
-            <div className="box p-3.5 font-mono text-[11px]">
-              <div className="flex items-center justify-between gap-2">
-                <span className="label text-ink/70">Direct ENSv2 resolution</span>
-                <span
-                  className={`chip ${
-                    !ensDirectRecord ? "" : ensPaused ? "chip-stop" : "chip-ok"
-                  }`}
-                >
-                  {ensDirectRecord ? `status=${ensDirectRecord.status}` : "unresolved"}
-                </span>
-              </div>
-              {ensDirectRecord ? (
-                <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5">
-                  <span>haircut: {ensDirectRecord.haircut || "—"}</span>
-                  <span>maxLTV: {ensDirectRecord.maxLTV || "—"}</span>
-                  <span>market capacity: {ensDirectRecord.capacity || "—"}</span>
-                  <span className="text-ink/60">(published on ENS at the last regime change; the quote uses live numbers)</span>
-                  <span className="truncate">hcs: {ensDirectRecord.hcsTopic || "—"}</span>
-                </div>
+            {/* Wallet and test tokens */}
+            <div className="border-[1.5px] border-ink p-4">
+              {!address ? (
+                <>
+                  <p className="text-[14px] leading-relaxed">Connect any EVM wallet on Hedera Testnet. You get free test tokens next.</p>
+                  <button onClick={() => connectHashPack()} className="btn btn-borrow mt-3 w-full !py-3">
+                    Connect wallet <ArrowRight className="h-4 w-4" />
+                  </button>
+                </>
               ) : (
-                <div className="mt-2.5 break-words leading-relaxed text-ink/70">
-                  {ensResolveError || `Resolving ${selectedEnsName} from ENSv2...`}
-                </div>
+                <>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="label text-ink/70">Your {sym}</span>
+                    <span className="font-mono text-lg font-semibold tabular-nums">
+                      {balance == null ? "..." : balance.toLocaleString("en-US", { maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                  <button
+                    id="faucet-btn"
+                    onClick={handleFaucet}
+                    disabled={faucetBusy}
+                    className={`btn mt-3 w-full !py-2.5 text-sm ${hasTokens ? "" : "btn-borrow"}`}
+                  >
+                    {faucetBusy ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" /> Sending test tokens...
+                      </>
+                    ) : hasTokens ? (
+                      `Get more test ${sym}`
+                    ) : (
+                      `Get free test ${sym}`
+                    )}
+                  </button>
+                  {faucetNote && (
+                    <p className={`mt-3 border-l-4 pl-3 text-[13px] leading-relaxed ${faucetNote.ok ? "border-borrow" : "border-signal"}`} role="status">
+                      {faucetNote.text}
+                    </p>
+                  )}
+                </>
               )}
             </div>
 
             <div>
               <label htmlFor="collateral" className="label mb-2 block text-ink/75">
-                Deposit collateral ({marketKey.toUpperCase()})
+                Put up ({sym})
               </label>
-              <input
-                id="collateral"
-                type="number"
-                inputMode="decimal"
-                min="1"
-                step="100"
-                value={collateralAmount}
-                onChange={(e) => setCollateralAmount(e.target.value)}
-                className="field"
-              />
+              <input id="collateral" type="number" inputMode="decimal" min="1" step="100" value={collateralAmount} onChange={(e) => setCollateralAmount(e.target.value)} className="field" />
             </div>
 
             <div>
               <label htmlFor="requested" className="label mb-2 block text-ink/75">
                 Borrow (USDC)
               </label>
-              <input
-                id="requested"
-                type="number"
-                inputMode="decimal"
-                min="1"
-                step="10"
-                value={requestedUsdc}
-                onChange={(e) => setRequestedUsdc(e.target.value)}
-                className="field"
-              />
+              <input id="requested" type="number" inputMode="decimal" min="1" step="10" value={requestedUsdc} onChange={(e) => setRequestedUsdc(e.target.value)} className="field" />
+              {decision && offer > 0 && Math.abs(offer - Number(requestedUsdc)) > 0.01 && (
+                <button
+                  onClick={() => setRequestedUsdc((Math.floor(offer * 100) / 100).toString())}
+                  className="mt-2 font-mono text-[12px] underline decoration-signal decoration-2 underline-offset-4 hover:text-signal"
+                >
+                  The agent offers ${offer.toFixed(2)}. Use that.
+                </button>
+              )}
             </div>
 
-            <button
-              onClick={handleOnChainRequest}
-              disabled={submitting || ensPaused}
-              className="btn btn-borrow w-full !py-3.5"
-            >
+            <button onClick={handleOnChainRequest} disabled={ensPaused || loan?.stage === "approve" || loan?.stage === "request"} className="btn btn-borrow w-full !py-3.5">
               {ensPaused ? (
-                "Borrowing paused by ENSv2"
-              ) : submitting ? (
-                "Submitting on-chain..."
+                `${sym} is paused`
               ) : !address ? (
-                "Connect wallet to request loan"
+                "Connect wallet to borrow"
+              ) : loan?.stage === "approve" || loan?.stage === "request" ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" /> Confirm in your wallet...
+                </>
               ) : (
                 <>
-                  Deposit and request loan
-                  <ArrowRight className="h-4 w-4" />
+                  Deposit and request loan <ArrowRight className="h-4 w-4" />
                 </>
               )}
             </button>
 
-            <div className="grid gap-2 sm:grid-cols-2">
-              <button id="faucet-btn" onClick={handleFaucet} disabled={faucetBusy} className="btn w-full !py-2.5 text-sm">
-                {faucetBusy ? "Sending test tokens..." : address ? `Get test ${marketKey.toUpperCase()}` : "Connect to get test tokens"}
-              </button>
-              <button id="replay-btn" onClick={handleReplay} disabled={replayBusy} className="btn w-full !py-2.5 text-sm">
-                {replayBusy ? "Starting replay..." : "Replay the Bonzo attack"}
-              </button>
-            </div>
-            <p className="text-[12px] leading-snug text-ink/70">
-              Testnet only. Test tokens have no value. The replay pushes a fake SAUCE price into the
-              testnet oracle and asks for $500 against 250 SAUCE, the same shape as the July 11 attack.
+            {loan && (
+              <div ref={loanRef}>
+                <LoanTracker loan={loan} />
+              </div>
+            )}
+
+            <p className="font-mono text-[11px] leading-relaxed text-ink/65">
+              Market rules read live from <span className="text-ink">{selectedEnsName}</span> on ENS:{" "}
+              {ensDirectRecord
+                ? `${ensDirectRecord.status === "paused" ? "paused" : "open"}, loans up to ${ensDirectRecord.maxLTV || "?"} of value, decisions logged to Hedera topic ${ensDirectRecord.hcsTopic || "?"}.`
+                : ensResolveError || "reading..."}
             </p>
           </div>
-        </Reveal>
 
-        {/* Right: the agent's quote, drawn on the drafting sheet */}
-        <Reveal className="lg:col-span-7" delay={120}>
-          <div className="blueprint box relative h-full p-5 sm:p-6">
+          {/* Right: the agent's answer */}
+          <div className="blueprint box relative p-5 sm:p-6 lg:col-span-7">
             <div className="flex flex-wrap items-end justify-between gap-2 border-b border-white/50 pb-4">
-              <h2 className="font-display text-3xl uppercase leading-none">2. Exit quote</h2>
-              <span className="font-mono text-[11px] text-white/75" aria-live="polite">
-                {loadingQuote ? "Querying SaucerSwap V2/V3 and the agent..." : "Sheet KR-02"}
-              </span>
+              <h3 className="font-display text-3xl uppercase leading-none">The agent&apos;s answer</h3>
+              <span className="font-mono text-[11px] text-white/75">agent.{ENS_ROOT_DOMAIN}</span>
             </div>
 
             <div className="mt-5 flex items-end gap-3 sm:gap-4">
               <PixelAgent mood={mood} lens className="h-16 w-auto shrink-0 sm:h-20" />
-              <PixelWindow
-                title={`agent.${ENS_ROOT_DOMAIN}`}
-                mood={mood}
-                className="min-w-0 flex-1"
-              >
-                <span aria-live="polite">{verdict}</span>
+              <PixelWindow title={`agent.${ENS_ROOT_DOMAIN}`} mood={mood} className="min-w-0 flex-1">
+                <span aria-live="polite">{headline}</span>
               </PixelWindow>
             </div>
 
+            {loadingQuote && !decision && (
+              <ul className="mt-5 space-y-2 font-mono text-[12px]">
+                {THINKING.map((t, i) => (
+                  <li key={t} className={`flex items-center gap-2 ${i > thinkStep ? "text-white/35" : "text-white/90"}`}>
+                    {i < thinkStep ? <Check className="h-3.5 w-3.5 text-borrow" /> : i === thinkStep ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <span className="h-3.5 w-3.5" />}
+                    {t}
+                  </li>
+                ))}
+              </ul>
+            )}
+
             {decision ? (
-              <div key={`${decision.action}-${decision.approvedUsdc}`} className="fade-up">
+              <div key={`${decision.action}-${decision.approvedUsdc}`} className={`fade-up ${loadingQuote ? "opacity-60" : ""}`}>
+                <p className="mt-5 max-w-[62ch] text-[16px] leading-relaxed text-white">{reasonSentence(decision)}</p>
+
+                <dl className="mt-5 grid gap-px border border-white/60 bg-white/60 sm:grid-cols-2 sm:[&>*:last-child:nth-child(odd)]:col-span-2">
+                  <Fact k="Price on the exchanges" v={`${formatUnitPrice(decision.oraclePriceUsd)} per ${decision.collateralSymbol}`} />
+                  <Fact k="What it sells for on SaucerSwap" v={`${formatUnitPrice(decision.exitQuote.effectiveExitPriceUsd)} per ${decision.collateralSymbol}`} />
+                  {typeof decision.attackCostUsdc === "number" && (
+                    <Fact
+                      k="Cost to fake this price"
+                      v={`${decision.attackCostDetail?.isLowerBound ? "at least " : ""}$${Math.round(decision.attackCostUsdc).toLocaleString("en-US")}`}
+                    />
+                  )}
+                  {decision.borrowerCredit && (
+                    <Fact
+                      k="Your credit name on ENS"
+                      v={`${decision.borrowerCredit.tier}${decision.borrowerCredit.adjustBps !== 0 ? ` (${decision.borrowerCredit.adjustBps > 0 ? "+" : ""}${(decision.borrowerCredit.adjustBps / 100).toFixed(1)}% LTV)` : ""}`}
+                      note={decision.borrowerCredit.name}
+                    />
+                  )}
+                </dl>
+
                 {decision.strategy && (
-                  <div className="mt-4 font-mono text-[11px] text-white/80">
-                    Strategy: {decision.strategy.strategyAction} ({decision.strategy.modelUsed})
-                  </div>
-                )}
-                {decision.borrowerCredit && (
-                  <div className="mt-1 font-mono text-[11px] text-white/80">
-                    Your credit name {decision.borrowerCredit.name}: {decision.borrowerCredit.tier}
-                    {decision.borrowerCredit.adjustBps !== 0 &&
-                      ` (${decision.borrowerCredit.adjustBps > 0 ? "+" : ""}${(decision.borrowerCredit.adjustBps / 100).toFixed(1)}% LTV)`}
-                  </div>
-                )}
-                {typeof decision.attackCostUsdc === "number" && (
-                  <div className="mt-1 font-mono text-[11px] text-white/80">
-                    Cost to fake this price right now: {decision.attackCostDetail?.isLowerBound ? "at least " : ""}${Math.round(decision.attackCostUsdc).toLocaleString("en-US")}
-                  </div>
-                )}
-                {decision.explanation && (
-                  <p className="mt-2 max-w-[68ch] text-sm leading-relaxed text-white/90">
-                    {decision.explanation}
+                  <p className="mt-4 font-mono text-[11px] leading-relaxed text-white/75">
+                    {decision.strategy.modelUsed.startsWith("rules")
+                      ? "Decided by the rulebook (the AI did not answer in time)."
+                      : decision.strategy.clampedByGuardrail
+                        ? `The AI (${decision.strategy.modelUsed}) proposed more; the rulebook capped it. ${decision.strategy.guardrailNote ?? ""}`
+                        : `Terms chosen by the AI (${decision.strategy.modelUsed}) inside the rulebook.`}
                   </p>
-                )}
-                {decision.strategy?.clampedByGuardrail && (
-                  <div className="mt-3 inline-block border border-coin bg-coin px-2 py-1 font-mono text-[11px] text-ink">
-                    Guardrail: {decision.strategy.guardrailNote}
-                  </div>
                 )}
 
                 <div className="mt-6 space-y-5">
                   <ValueBar
-                    label="Oracle valuation"
+                    label="Value by the price feed"
                     value={decision.oracleValueUsdc}
                     max={Math.max(decision.oracleValueUsdc, decision.exitQuote.bestExitUsdc)}
                     used={decision.oracleValueUsdc <= decision.exitQuote.bestExitUsdc}
-                    note={`${formatUnitPrice(decision.oraclePriceUsd)} / ${decision.collateralSymbol}`}
+                    note={`${formatUnitPrice(decision.oraclePriceUsd)} per ${decision.collateralSymbol}`}
                   />
                   <ValueBar
-                    label="Live SaucerSwap exit quote"
+                    label="Value if sold on SaucerSwap now"
                     value={decision.exitQuote.bestExitUsdc}
                     max={Math.max(decision.oracleValueUsdc, decision.exitQuote.bestExitUsdc)}
                     used={decision.exitQuote.bestExitUsdc < decision.oracleValueUsdc}
-                    note={`${formatUnitPrice(decision.exitQuote.effectiveExitPriceUsd)} / ${decision.collateralSymbol}, ${decision.exitQuote.routeDescription}`}
-                  />
-                </div>
-
-                <div className="mt-6 grid grid-cols-2 gap-px border border-white/60 bg-white/60 sm:grid-cols-4">
-                  <Metric
-                    label="Applied haircut"
-                    value={`${(decision.haircutBps / 100).toFixed(2)}%`}
-                    flag={decision.manipulationFlagged}
-                  />
-                  <Metric
-                    label="Strategy max LTV"
-                    value={`${(decision.effectiveLtvBps / 100).toFixed(1)}%`}
-                  />
-                  <Metric
-                    label="Capacity for this size"
-                    value={`$${decision.liquidationCapacityUsdc.toFixed(0)}`}
-                  />
-                  <Metric
-                    label="Spot divergence"
-                    value={`${(decision.spotDivergenceBps / 100).toFixed(2)}%`}
+                    note={`Real mainnet quote: ${decision.exitQuote.routeDescription}`}
                   />
                 </div>
               </div>
             ) : (
-              <div className="mt-6 border border-dashed border-white/60 p-5">
-                <p className="max-w-[60ch] text-sm leading-relaxed text-white/90">
-                  A quote appears here once the Ko-Rema agent is online. It needs a Hedera RPC,
-                  SaucerSwap and its strategy model configured before it can price an exit.
-                </p>
-                <div className="mt-5 space-y-4 opacity-60" aria-hidden>
-                  <GhostBar label="Oracle valuation" width="88%" />
-                  <GhostBar label="Live SaucerSwap exit quote" width="64%" />
+              !loadingQuote && (
+                <div className="mt-6 border border-dashed border-white/60 p-5">
+                  <p className="max-w-[60ch] text-sm leading-relaxed text-white/90">
+                    {apiError
+                      ? "The agent runs on a free server that sleeps when idle. It is waking up; its answer appears here in under a minute."
+                      : "Type how much you want to put up and borrow. The agent answers in a few seconds."}
+                  </p>
                 </div>
-              </div>
+              )
             )}
           </div>
-        </Reveal>
+        </div>
+      </section>
+
+      {/* The attack replay, on its own */}
+      <section className="box grid gap-0 bg-paper lg:grid-cols-12">
+        <div className="space-y-4 border-b-[1.5px] border-ink p-5 sm:p-6 lg:col-span-5 lg:border-b-0 lg:border-r-[1.5px]">
+          <div className="label text-signal">July 2026: $9M lost on Hedera</div>
+          <h2 className="font-display text-4xl uppercase leading-none">Watch it stop the Bonzo attack</h2>
+          <p className="text-[15px] leading-relaxed text-ink/85">
+            An attacker put up about $3 of SAUCE, pushed a fake price into the oracle and borrowed millions
+            against it. Press the button and the same attack runs for real on Hedera testnet: a fake price
+            goes into the oracle, then someone asks for $500 against 250 SAUCE. No wallet needed.
+          </p>
+          <button id="replay-btn" onClick={handleReplay} disabled={replay?.stage === "starting" || replay?.stage === "waiting"} className="btn btn-borrow w-full !py-3">
+            {replay?.stage === "starting" ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" /> Pushing the fake price...
+              </>
+            ) : replay?.stage === "waiting" ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" /> Waiting for the agent...
+              </>
+            ) : (
+              "Replay the Bonzo attack"
+            )}
+          </button>
+        </div>
+        <div className="p-5 sm:p-6 lg:col-span-7">
+          {!replay ? (
+            <div className="flex h-full items-center gap-4">
+              <PixelAgent mood="idle" className="h-16 w-auto shrink-0" />
+              <p className="text-[15px] leading-relaxed text-ink/75">
+                A normal lender reads the oracle and pays out $500. Ko-Rema checks what 250 SAUCE would really
+                sell for, about two dollars, refuses, and pauses SAUCE for everyone until the prices agree.
+              </p>
+            </div>
+          ) : (
+            <ReplayTracker replay={replay} />
+          )}
+        </div>
       </section>
     </div>
   );
 }
 
+function StepRow({ state, title, children }: { state: "done" | "active" | "todo" | "bad"; title: string; children?: ReactNode }) {
+  return (
+    <li className="flex gap-3">
+      <span
+        className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center border-[1.5px] border-ink ${
+          state === "done" ? "bg-borrow" : state === "bad" ? "bg-signal text-paper" : state === "active" ? "bg-coin" : "bg-paper"
+        }`}
+      >
+        {state === "done" ? <Check className="h-3.5 w-3.5" /> : state === "active" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : state === "bad" ? "!" : null}
+      </span>
+      <div className={`min-w-0 ${state === "todo" ? "text-ink/45" : ""}`}>
+        <div className="text-[14px] font-semibold leading-snug">{title}</div>
+        {children && <div className="mt-1 text-[13px] leading-relaxed text-ink/80">{children}</div>}
+      </div>
+    </li>
+  );
+}
+
+function TxLink({ hash, label }: { hash?: string; label: string }) {
+  if (!hash) return null;
+  return (
+    <a className="inline-flex items-center gap-1 font-mono text-[12px] underline underline-offset-4 hover:text-signal" href={`${HASHSCAN}/transaction/${hash}`} target="_blank" rel="noreferrer">
+      {label} <ExternalLink className="h-3 w-3" />
+    </a>
+  );
+}
+
+function HcsLink({ hcsRef }: { hcsRef?: string }) {
+  if (!hcsRef) return null;
+  const topic = hcsRef.split("#")[0];
+  return (
+    <a className="inline-flex items-center gap-1 font-mono text-[12px] underline underline-offset-4 hover:text-signal" href={`${HASHSCAN}/topic/${topic}`} target="_blank" rel="noreferrer">
+      the agent&apos;s reason on Hedera <ExternalLink className="h-3 w-3" />
+    </a>
+  );
+}
+
+function LoanTracker({ loan }: { loan: LoanTrack }) {
+  const order: LoanStage[] = ["approve", "request", "deciding"];
+  const idx = order.indexOf(loan.stage);
+  const after = (i: number) => (loan.stage === "failed" ? "todo" : idx === -1 || idx > i ? "done" : idx === i ? "active" : "todo");
+  return (
+    <div className="border-[1.5px] border-ink bg-paperDeep p-4" aria-live="polite">
+      <div className="label mb-3 text-ink/70">Your loan{loan.loanId != null ? ` #${loan.loanId}` : ""}</div>
+      <ol className="space-y-3">
+        <StepRow state={after(0)} title={`Let the loan contract hold your ${loan.collateral} ${loan.symbol}`}>
+          {loan.stage === "approve" ? "Confirm the first request in your wallet." : <TxLink hash={loan.approveTx} label="approval" />}
+        </StepRow>
+        <StepRow state={after(1)} title="Send your loan request to Hedera">
+          {loan.stage === "request" ? "Confirm the second request in your wallet." : <TxLink hash={loan.requestTx} label="request" />}
+        </StepRow>
+        <StepRow
+          state={loan.stage === "deciding" ? "active" : loan.stage === "approved" ? "done" : loan.stage === "rejected" ? "bad" : "todo"}
+          title="The agent checks the price and decides"
+        >
+          {loan.stage === "deciding" && "Usually under a minute. It writes its reason to Hedera before it acts."}
+        </StepRow>
+      </ol>
+      {loan.stage === "approved" && (
+        <div className="mt-4 border-l-4 border-borrow pl-3">
+          <div className="font-display text-2xl uppercase leading-tight">${(loan.approvedUsdc ?? 0).toFixed(2)} USDC sent to your wallet</div>
+          <p className="mt-1 text-[13px] leading-relaxed">
+            The agent now watches this loan around the clock. See it under <a className="underline" href="/positions">Positions</a>, and read <HcsLink hcsRef={loan.hcsRef} />.
+          </p>
+        </div>
+      )}
+      {loan.stage === "rejected" && (
+        <div className="mt-4 border-l-4 border-signal pl-3">
+          <div className="font-display text-2xl uppercase leading-tight">The agent said no</div>
+          <p className="mt-1 text-[13px] leading-relaxed">
+            Your collateral was returned. Read <HcsLink hcsRef={loan.hcsRef} />.
+          </p>
+        </div>
+      )}
+      {loan.stage === "failed" && <p className="mt-3 border-l-4 border-signal pl-3 text-[13px]">{loan.message}</p>}
+    </div>
+  );
+}
+
+function ReplayTracker({ replay }: { replay: ReplayTrack }) {
+  if (replay.stage === "failed") {
+    return <p className="border-l-4 border-signal pl-3 text-[14px] leading-relaxed">The replay didn&apos;t start: {replay.message}</p>;
+  }
+  const started = replay.stage !== "starting";
+  return (
+    <div aria-live="polite">
+      <ol className="space-y-3.5">
+        <StepRow state={started ? "done" : "active"} title="A fake SAUCE price goes into the testnet oracle">
+          <TxLink hash={replay.spikeTx} label="oracle write" />
+        </StepRow>
+        <StepRow state={started ? "done" : "todo"} title="The attacker asks for $500 against 250 SAUCE">
+          {replay.loanId != null && <>Loan #{replay.loanId}. <TxLink hash={replay.requestTx} label="request" /></>}
+        </StepRow>
+        <StepRow state={replay.stage === "refused" ? "done" : started ? "active" : "todo"} title="The agent compares it with what SAUCE really sells for">
+          {replay.stage === "waiting" && "Checking the exchanges and a real SaucerSwap quote..."}
+        </StepRow>
+        <StepRow state={replay.stage === "refused" ? "done" : "todo"} title="Refused, and SAUCE paused for everyone">
+          {replay.stage === "refused" && (
+            <>
+              No money left the pool. <HcsLink hcsRef={replay.hcsRef} />.
+            </>
+          )}
+        </StepRow>
+      </ol>
+      {replay.stage === "refused" && (
+        <div className="mt-5 flex items-center gap-3 border-l-4 border-borrow pl-3">
+          <PixelAgent mood="stop" className="h-12 w-auto shrink-0" />
+          <p className="text-[14px] leading-relaxed">
+            A normal lender would have paid out $500. SAUCE reopens by itself once the prices agree again.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Fact({ k, v, note }: { k: string; v: string; note?: string }) {
+  return (
+    <div className="bg-blueprint p-3">
+      <dt className="label text-white/70">{k}</dt>
+      <dd className="mt-1.5 font-mono text-[15px] font-semibold tabular-nums text-white">{v}</dd>
+      {note && <dd className="mt-1 truncate font-mono text-[10px] text-white/60">{note}</dd>}
+    </div>
+  );
+}
+
 function formatUsdValue(v: number): string {
-  if (!Number.isFinite(v) || v >= 1e9) return "> $1B (spiked)";
+  if (!Number.isFinite(v) || v >= 1e9) return "fake: over $1B";
   return `$${v.toFixed(2)}`;
 }
 
 function formatUnitPrice(p: number): string {
-  if (!Number.isFinite(p) || p >= 1e9) return "> $1B (manipulated spike)";
-  return `$${p.toFixed(4)}`;
+  if (!Number.isFinite(p) || p >= 1e9) return "a fake price (over $1B)";
+  return `$${p < 1 ? p.toFixed(4) : p.toFixed(2)}`;
 }
 
 /** A value drawn as a dimensioned bar. The lower of the two is the one used. */
-function ValueBar({
-  label,
-  value,
-  max,
-  used,
-  note,
-}: {
-  label: string;
-  value: number;
-  max: number;
-  used: boolean;
-  note: string;
-}) {
-  const pct = max > 0 ? Math.max(4, (value / max) * 100) : 4;
+function ValueBar({ label, value, max, used, note }: { label: string; value: number; max: number; used: boolean; note: string }) {
+  const pct = max > 0 && Number.isFinite(max) ? Math.max(4, (value / max) * 100) : 4;
   return (
     <div>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <span className="label text-white/80">{label}</span>
         <span className="flex items-baseline gap-2">
           {used ? (
-            <span className="bg-borrow px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink">
-              Used
-            </span>
+            <span className="bg-borrow px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-ink">Lends on this</span>
           ) : (
-            <span className="font-mono text-[10px] uppercase tracking-wider text-[#ff8a85]">
-              Not used
-            </span>
+            <span className="font-mono text-[10px] uppercase tracking-wider text-[#ff8a85]">Ignored</span>
           )}
-          <span
-            className={`font-mono text-2xl font-semibold tabular-nums ${
-              used ? "text-white" : "text-white/60 line-through decoration-[#e5332f] decoration-2"
-            }`}
-          >
+          <span className={`font-mono text-2xl font-semibold tabular-nums ${used ? "text-white" : "text-white/60 line-through decoration-[#e5332f] decoration-2"}`}>
             {formatUsdValue(value)}
           </span>
         </span>
       </div>
       <div className="relative mt-2 h-5">
-        <div
-          className={`bar-grow relative h-full border ${
-            used ? "border-white bg-white" : "border-white/70 bg-transparent"
-          }`}
-          style={{ width: `${pct}%` }}
-        >
+        <div className={`bar-grow relative h-full border ${used ? "border-white bg-white" : "border-white/70 bg-transparent"}`} style={{ width: `${pct}%` }}>
           <span className="absolute -left-px -top-1.5 h-8 w-px bg-white/80" />
           <span className="absolute -right-px -top-1.5 h-8 w-px bg-white/80" />
         </div>
       </div>
       <div className="mt-2.5 break-words font-mono text-[11px] text-white/70">{note}</div>
-    </div>
-  );
-}
-
-function GhostBar({ label, width }: { label: string; width: string }) {
-  return (
-    <div>
-      <div className="label text-white/80">{label}</div>
-      <div className="mt-2 h-4 border border-dashed border-white/70" style={{ width }} />
-    </div>
-  );
-}
-
-function Metric({ label, value, flag }: { label: string; value: string; flag?: boolean }) {
-  return (
-    <div className="bg-blueprint p-3">
-      <div className="label text-white/70">{label}</div>
-      <div
-        className={`mt-2 font-mono text-base font-semibold tabular-nums ${
-          flag ? "text-[#ff8a85]" : "text-white"
-        }`}
-      >
-        {value}
-      </div>
     </div>
   );
 }
