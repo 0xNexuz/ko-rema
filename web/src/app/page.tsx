@@ -243,8 +243,20 @@ export default function BorrowPage() {
       await connectHashPack();
       return;
     }
-    if (!discoveredLoanBook || discoveredLoanBook === ethers.ZeroAddress || !activeMarket) {
-      setLoan({ stage: "failed", symbol: sym, collateral: collateralAmount, message: "Still loading the market from ENS. Try again in a few seconds." });
+    // The loan contract comes from the market's ENS name. If the background read has not landed yet,
+    // read it now (with a couple of retries) instead of failing the click.
+    let loanBookAddr = discoveredLoanBook;
+    for (let i = 0; (!loanBookAddr || loanBookAddr === ethers.ZeroAddress) && i < 3; i++) {
+      try {
+        const rec = await resolveMarketFromEnsV2(selectedEnsName);
+        loanBookAddr = rec.loanbook || "";
+        setEnsDirectRecord(rec);
+      } catch {
+        await new Promise((z) => setTimeout(z, 1500));
+      }
+    }
+    if (!loanBookAddr || loanBookAddr === ethers.ZeroAddress || !activeMarket) {
+      setLoan({ stage: "failed", symbol: sym, collateral: collateralAmount, message: "We could not read the market from ENS just now. Try again in a few seconds." });
       return;
     }
     const base: LoanTrack = { stage: "approve", symbol: sym, collateral: collateralAmount };
@@ -254,15 +266,15 @@ export default function BorrowPage() {
       const colRaw = ethers.parseUnits(collateralAmount, activeMarket.decimals);
       const reqRaw = ethers.parseUnits(requestedUsdc, 6);
       const token = new ethers.Contract(activeMarket.tokenAddress, ERC20_MINIMAL_ABI, signer);
-      const allowance: bigint = await token.allowance(address, discoveredLoanBook);
+      const allowance: bigint = await token.allowance(address, loanBookAddr);
       let approveTx: string | undefined;
       if (allowance < colRaw) {
-        const tx = await token.approve(discoveredLoanBook, colRaw);
+        const tx = await token.approve(loanBookAddr, colRaw);
         await tx.wait();
         approveTx = tx.hash;
       }
       setLoan({ ...base, stage: "request", approveTx });
-      const loanBook = new ethers.Contract(discoveredLoanBook, LOAN_BOOK_ABI, signer);
+      const loanBook = new ethers.Contract(loanBookAddr, LOAN_BOOK_ABI, signer);
       const reqTx = await loanBook.requestLoan(activeMarket.tokenAddress, colRaw, reqRaw);
       const rc = await reqTx.wait();
       let loanId: number | undefined;
