@@ -13,6 +13,7 @@ const NAV_ITEMS = [
   { href: "/markets", label: "Markets" },
   { href: "/agent", label: "Agent" },
   { href: "/logs", label: "Audit log" },
+  { href: "/developers", label: "Developers" },
 ];
 
 export function Navbar() {

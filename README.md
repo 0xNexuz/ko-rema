@@ -117,6 +117,7 @@ Everything below ran on Hedera testnet and can be checked on HashScan.
 | *Extra:* guardrails | The fixed safety rules, including a hard cap per loan, are enforced in code before every action. |
 | *Extra:* useful decision audit trail on HCS | Each verdict and its reasoning is posted to **Hedera Consensus Service** before it is executed: [agent](https://hashscan.io/testnet/topic/0.0.11742470), [HBARX](https://hashscan.io/testnet/topic/0.0.11742471), [HBAR](https://hashscan.io/testnet/topic/0.0.11742472), [SAUCE](https://hashscan.io/testnet/topic/0.0.11742474). The app's Audit log page reads it back. |
 | *Extra:* multiple agents coordinating | **Any agent on Hedera can call Ko-Rema over HCS-10 (OpenConvAI).** Ko-Rema is registered as an HCS-10 agent ([account 0.0.11753348](https://hashscan.io/testnet/account/0.0.11753348), inbound topic [0.0.11753351](https://hashscan.io/testnet/topic/0.0.11753351), HCS-11 profile) and listed in the Hashgraph Online registry. Another agent opens a connection and asks, in JSON or plain English: "what is 50000 SAUCE really worth?", "borrow 200 USDC against 50k SAUCE", "markets". Ko-Rema answers on Hedera with the real exit value, whether the price looks real, and what it would cost to fake. A second agent, Treasury Bot, did exactly that: [conversation on HashScan](https://hashscan.io/testnet/topic/0.0.11753613). Try it: `npm --workspace=agent run ask:korema`. |
+| *Extra:* x402: pay per answer | **Any agent can buy a Ko-Rema answer with HBAR, no account and no API key.** `POST /x402/assess` (0.05 HBAR) and `POST /x402/quote` (0.1 HBAR) answer `402` with the price, the caller signs a Hedera transfer to the agent's own account (`0.0.11728381`) with the official Hedera `exact` scheme, and the x402.org facilitator settles it. The answer comes back with the settlement transaction. Real test payments: [assess](https://hashscan.io/testnet/transaction/0.0.9185802-1796517668-489630818), [quote](https://hashscan.io/testnet/transaction/0.0.9185802-1796517670-716071616). See [x402: pay per answer](#x402-pay-per-answer). |
 | *Extra:* on-chain agent identity (ERC-8004 / HCS-14) | ERC-8004 agent [#439 on Hedera testnet](https://hashscan.io/testnet/transaction/0x8b542324415a10ee295c30e566ebe72e819784a1928b7b89b5ec1ce37b3ecf47), owned by the same key that signs every loan action; an HCS-14 UAID from the Hashgraph Online registry; both linked from `agent.ko-rema.eth` (ENSIP-25). |
 
 Hedera pieces used:
@@ -126,6 +127,36 @@ Hedera pieces used:
 - **Mirror Node** is where the app reads the log history from.
 - **HCS-10 / HCS-11** let other agents find Ko-Rema and talk to it over consensus topics.
 - **SaucerSwap**, Hedera's main exchange, is the price check: `QuoterV2` on mainnet prices every loan and every liquidation chunk.
+- **x402 on Hedera** lets other agents pay per answer in HBAR, settled on Hedera testnet.
+
+#### x402: pay per answer
+
+Ko-Rema sells its two answers to other agents, one HBAR micro payment each. The price list is free at [`/x402`](https://ko-rema-agent.onrender.com/x402), and `agent.ko-rema.eth` points to it with an `agent-endpoint[x402]` text record, so an agent can find and pay Ko-Rema by name.
+
+| Endpoint | Price | What you get |
+|---|---|---|
+| `POST /x402/assess` `{market, collateral}` | 0.05 HBAR | What the collateral is really worth: oracle value, the real SaucerSwap exit for that size, the gap, the manipulation flag and the cost to fake the price |
+| `POST /x402/quote` `{market, collateral, usdc, borrower?}` | 0.1 HBAR | Approve, downsize or reject, the max USDC and the reason |
+
+How it works: the first call returns `402` with a `PAYMENT-REQUIRED` header (Hedera testnet, `exact` scheme, asset `0.0.0` = HBAR, pay to `0.0.11728381`). The caller signs a `TransferTransaction` with `@x402/hedera` and calls again with `PAYMENT-SIGNATURE`. Ko-Rema verifies it with the [x402.org facilitator](https://x402.org/facilitator/supported), computes the answer, and only then settles, so nobody pays for an answer that could not be given. The response carries the answer plus the transaction id and its HashScan link. If the facilitator is down the paid routes say so in one sentence and everything else keeps working.
+
+A second agent paying Ko-Rema from its own account (`0.0.11753534`), end to end:
+
+```bash
+npx tsx scripts/pay-korema.ts --live     # or --url http://localhost:4000
+```
+
+```text
+[pay] without payment: HTTP 402, "This answer costs 0.05 HBAR. Pay with x402 to get it."
+[pay] POST /x402/assess {"market":"hbarx","collateral":2000} -> HTTP 200
+[pay]   2000 hbarx: oracle $158.60, real exit $157.29, divergence 68 bps, manipulation no, status active
+[pay]   https://hashscan.io/testnet/transaction/0.0.9185802-1796517668-489630818
+[pay] POST /x402/quote {"market":"hbarx","collateral":2000,"usdc":100} -> HTTP 200
+[pay]   APPROVE: approved 100.00 of 100 USDC, max 103.22 (APPROVED_AT_REQUESTED_SIZE)
+[pay]   https://hashscan.io/testnet/transaction/0.0.9185802-1796517670-716071616
+```
+
+Both payments: [0.05 HBAR for assess](https://hashscan.io/testnet/transaction/0.0.9185802-1796517668-489630818), [0.1 HBAR for quote](https://hashscan.io/testnet/transaction/0.0.9185802-1796517670-716071616). The [Developers page](https://korema.vercel.app/developers) shows every way to call the agent.
 
 ### ENS: Best Integration of AI Agents with ENSv2
 
@@ -140,7 +171,7 @@ See it all on the [Agent page](https://korema.vercel.app/agent), read in your br
 
 | What the track asks for | Where Ko-Rema does it |
 |---|---|
-| ENS clearly improves the agent's identity or discoverability | **`agent.ko-rema.eth`** is the agent's identity. It resolves to the address that signs every `LoanBook` action (ETH coin type and Hedera testnet, ENSIP-11), carries ENSIP-26 records (`agent-context` says what the agent does and how to ask it for a quote; `agent-endpoint[web]` and `agent-endpoint[api]`), and its text records keep a live track record: loans underwritten, attacks blocked, bad debt and the AI model in use. **The app finds the agent's API by reading `agent-endpoint[api]`**, so anyone with the name can reach the agent. The app finds the `LoanBook` contract address through each market's `loanbook` record; there is no address baked into the frontend. |
+| ENS clearly improves the agent's identity or discoverability | **`agent.ko-rema.eth`** is the agent's identity. It resolves to the address that signs every `LoanBook` action (ETH coin type and Hedera testnet, ENSIP-11), carries ENSIP-26 records (`agent-context` says what the agent does and how to ask it for a quote; `agent-endpoint[web]`, `agent-endpoint[api]` and `agent-endpoint[x402]` for paid answers), and its text records keep a live track record: loans underwritten, attacks blocked, bad debt and the AI model in use. **The app finds the agent's API by reading `agent-endpoint[api]`**, so anyone with the name can reach the agent. The app finds the `LoanBook` contract address through each market's `loanbook` record; there is no address baked into the frontend. |
 | Names registered on Sepolia or Mainnet, and they resolve | `ko-rema.eth` is registered through the ENSv2 `ETHRegistrar` on Sepolia ([register tx](https://sepolia.etherscan.io/tx/0x40631927100c3ba0ad7f68c2ddc2c3c838640b757db29edef846363f87756877)). It and `agent`, `hbarx`, `hbar`, `sauce` all resolve through the ENSv2 UniversalResolver (`0xeEeE…EeEe`). |
 | Agents managed as a subtree of your namespace | `ko-rema.eth` has its own ENSv2 `UserRegistry` ([`0xec9E…a972`](https://sepolia.etherscan.io/address/0xec9E887938A8B5B085c00C0d2435754Fa1c5a972)) holding the agent, one name per market desk, the rulebook, and `borrowers.ko-rema.eth`, which has its own `UserRegistry` ([`0x21cd…1167`](https://sepolia.etherscan.io/address/0x21cdAe51Cb45a773199956c4AcC4653179d01167)) of borrower credit names the agent mints at runtime. |
 | Enhanced Access Control to delegate specific records | Three scoped grants, each proven on chain: the agent key holds only `ROLE_SET_TEXT` on the main resolver (it cannot change addresses or move names); **no role at all** on the rulebook's resolver (it cannot edit its own limits); only the registrar role on the borrowers registry (it can mint credit names, nothing else). The admin can revoke any of them in one transaction. |
@@ -173,7 +204,7 @@ Wallet ──► Next.js app (web/) ──► LoanBook.sol (Hedera)
 |---|---|
 | `contracts/` | `LoanBook.sol`, test mocks, Hardhat tests, deploy script |
 | `agent/` | The agent: safety rules, AI strategy, SaucerSwap, oracle, HCS and ENSv2 adapters, underwriting loop, defence loop, REST API |
-| `web/` | Next.js app: Borrow, Positions, Markets, Audit log |
+| `web/` | Next.js app: Borrow, Positions, Markets, Audit log, Developers |
 | `scripts/` | Setup and demo scripts |
 | `shared/` | Addresses, types and ABIs |
 
