@@ -69,7 +69,7 @@
   "policyTxs": {
     "deployPolicyResolver": "0x6a7b62dabf137933cda2fe9fe13f2388178e0f93c49b2bb97766c2c8ac1c1c1b",
     "registerPolicy": "0x1e3d82ba3f5b152d0e60ec04d568987efcbc0fa14315aa3966a759eb2bf84d4d",
-    "setPolicyRecords": "0x4501bacbf3a83951aa3fdb53a56b00170dec156958da8a737f7da81f288feecc"
+    "setPolicyRecords": "0xbd90c7219aa8eda761631afb676b9052d5b08b2a01f84e66e126bab4b3595bc3"
   },
   "policyProof": {
     "agentRootRolesOnPolicyResolver": "0",
@@ -87,7 +87,7 @@
     "ko-rema.holdMinCexHealth": "1.05",
     "ko-rema.attackCostSafetyFactor": "0.5",
     "ko-rema.perLoanCapUsdc": "500",
-    "ko-rema.policy": "1286 chars"
+    "ko-rema.policy": "1672 chars"
   },
   "borrowersName": "borrowers.ko-rema.eth",
   "borrowersRegistry": "0x21cdAe51Cb45a773199956c4AcC4653179d01167",

@@ -74,16 +74,16 @@ export const DEFAULT_POLICY_VALUES: Record<PolicyNumberKey, number> = {
 
 export const DEFAULT_POLICY_TEXT = `# Ko-Rema rulebook
 
-These limits bind the Ko-Rema lending agent. Only the owners of ko-rema.eth can change them. The agent's own key has no permission on this name.
+These limits bind the Ko-Rema lending agent. Only the owners of ko-rema.eth can change them. The agent's own key has no permission on this name. The agent applies them before it signs anything; on chain, the LoanBook contract itself enforces the per loan cap, that a loan never exceeds what was asked, and available liquidity.
 
 - ko-rema.maxDivergenceBps (1500): if the oracle price and the real SaucerSwap sell quote differ by more than 15%, the agent refuses new loans and pauses the market.
 - ko-rema.maxSlippageBps (300): the agent never sells collateral for more than 3% below the quote it just read.
 - ko-rema.baseLtvBps (7000): a healthy market lends up to 70% of what the collateral really sells for.
 - ko-rema.minLtvBps (3500): when liquidity gets thin the agent cuts the limit, but never below 35%. Below that it stops lending.
 - ko-rema.minOpeningHealth (1.25): a new loan must start with a health factor of at least 1.25.
-- ko-rema.maxHoldMinutes (30): when a price drop looks like a manipulated dump, the agent may wait up to 30 minutes before liquidating, instead of selling into the attack.
+- ko-rema.maxHoldMinutes (30): when the SaucerSwap pool falls far below the exchanges, the agent may hold for up to 30 minutes instead of liquidating into a pool that may be manipulated. Holding is the default; the AI can choose to liquidate if it judges the move real.
 - ko-rema.holdMinCexHealth (1.05): the agent only waits if the loan is still at least 1.05 healthy at the exchange reference price.
-- ko-rema.attackCostSafetyFactor (0.5): the agent only waits if moving the pool would have cost the attacker at least half the loan size.
+- ko-rema.attackCostSafetyFactor (0.5): total lending in a market stays under this share of what it would cost, right now, to buy the pool and every exchange book the oracle reads up to the point where a loan is worth more than its collateral.
 - ko-rema.perLoanCapUsdc (500): no single loan is larger than 500 USDC.
 `;
 
