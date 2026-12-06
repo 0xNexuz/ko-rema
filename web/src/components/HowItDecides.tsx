@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { fetchLogs, type LogEntry } from "@/lib/api";
+import { fetchHeartbeat, fetchLogs, type AgentHeartbeat, type LogEntry } from "@/lib/api";
 import { eventLine, timeAgo } from "@/lib/plain";
 import { PixelAgent } from "@/components/art/PixelAgent";
 
@@ -54,6 +54,22 @@ export function HowItDecides() {
 export function AgentActivity() {
   const [logs, setLogs] = useState<LogEntry[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [beat, setBeat] = useState<AgentHeartbeat | null>(null);
+  const [, setTick] = useState(0);
+
+  // The agent's loops report when they last checked; re-render every second so the clock moves.
+  useEffect(() => {
+    let alive = true;
+    const load = () => fetchHeartbeat().then((b) => alive && setBeat(b)).catch(() => {});
+    load();
+    const poll = setInterval(() => document.visibilityState === "visible" && load(), 10_000);
+    const tick = setInterval(() => setTick((t) => t + 1), 1000);
+    return () => {
+      alive = false;
+      clearInterval(poll);
+      clearInterval(tick);
+    };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -94,7 +110,7 @@ export function AgentActivity() {
               What the agent did lately
             </h2>
             <p className="mt-1.5 font-mono text-[11px] text-paper/70">
-              Read live from its public log on Hedera. Nobody writes these but the agent.
+              It runs on its own, around the clock. Below: its latest decisions, read from its public log on Hedera.
             </p>
           </div>
         </div>
@@ -102,6 +118,20 @@ export function AgentActivity() {
           <span className="h-2 w-2 animate-pulse bg-borrow" /> live
         </span>
       </div>
+      {beat?.loops && (
+        <div className="grid gap-px border-b-[1.5px] border-paper/40 bg-paper/20 sm:grid-cols-2">
+          <Pulse
+            label="Looking for new loan requests"
+            everySec={beat.loops.underwrite.everySec}
+            lastAt={beat.loops.underwrite.lastCheckAt}
+          />
+          <Pulse
+            label="Re-checking every market and open loan"
+            everySec={beat.loops.defense.everySec}
+            lastAt={beat.loops.defense.lastCheckAt}
+          />
+        </div>
+      )}
       {failed && !logs ? (
         <p className="p-5 font-mono text-xs text-paper/75 sm:px-6">The agent is waking up. Its log will appear here in a moment.</p>
       ) : !logs ? (
@@ -136,5 +166,23 @@ export function AgentActivity() {
         </ul>
       )}
     </section>
+  );
+}
+
+function Pulse({ label, everySec, lastAt }: { label: string; everySec: number; lastAt: number | null }) {
+  const ago = lastAt ? Math.max(0, Math.round((Date.now() - lastAt) / 1000)) : null;
+  return (
+    <div className="flex items-center gap-3 bg-ink px-5 py-3 sm:px-6">
+      <span className="relative flex h-2.5 w-2.5 shrink-0">
+        <span className="absolute inline-flex h-full w-full animate-ping bg-borrow opacity-60" />
+        <span className="relative inline-flex h-2.5 w-2.5 bg-borrow" />
+      </span>
+      <div className="min-w-0">
+        <div className="text-[13px] font-semibold">{label}</div>
+        <div className="font-mono text-[11px] text-paper/65">
+          every {everySec} s{ago != null ? `, last check ${ago < 2 ? "just now" : `${ago} s ago`}` : ", starting up"}
+        </div>
+      </div>
+    </div>
   );
 }

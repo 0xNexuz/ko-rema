@@ -116,7 +116,9 @@ export default function BorrowPage() {
     }
   }, []);
 
+  const quoteSeq = useRef(0);
   const refreshQuote = useCallback(async () => {
+    const seq = ++quoteSeq.current;
     const col = Number(collateralAmount);
     const req = Number(requestedUsdc);
     if (!Number.isFinite(col) || col <= 0 || !Number.isFinite(req) || req <= 0) {
@@ -126,13 +128,16 @@ export default function BorrowPage() {
     setLoadingQuote(true);
     try {
       const res = await fetchQuote({ marketKey, collateralAmount: col, requestedUsdc: req, borrower: address ?? undefined });
+      // An older answer (for an amount you have since changed) never replaces a newer one.
+      if (seq !== quoteSeq.current) return;
       setDecision(res.decision);
       setApiError(null);
     } catch (err) {
+      if (seq !== quoteSeq.current) return;
       setDecision(null);
       setApiError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoadingQuote(false);
+      if (seq === quoteSeq.current) setLoadingQuote(false);
     }
   }, [marketKey, collateralAmount, requestedUsdc, address]);
 
@@ -653,7 +658,9 @@ export default function BorrowPage() {
                     {decision.strategy.modelUsed.startsWith("rules")
                       ? "Decided by the rulebook (the AI did not answer in time)."
                       : decision.strategy.clampedByGuardrail
-                        ? `The AI (${decision.strategy.modelUsed}) proposed more; the rulebook capped it. ${decision.strategy.guardrailNote ?? ""}`
+                        ? decision.action === "REJECT"
+                          ? `The AI (${decision.strategy.modelUsed}) proposed a loan; the rulebook overruled it.`
+                          : `The AI (${decision.strategy.modelUsed}) proposed more; the rulebook capped it at $${decision.approvedUsdc.toFixed(2)}.`
                         : `Terms chosen by the AI (${decision.strategy.modelUsed}) inside the rulebook.`}
                   </p>
                 )}
@@ -810,7 +817,8 @@ function LoanTracker({ loan }: { loan: LoanTrack }) {
         <div className="mt-4 border-l-4 border-borrow pl-3">
           <div className="font-display text-2xl uppercase leading-tight">${(loan.approvedUsdc ?? 0).toFixed(2)} USDC sent to your wallet</div>
           <p className="mt-1 text-[13px] leading-relaxed">
-            The agent now watches this loan around the clock. See it under <a className="underline" href="/positions">Positions</a>, and read <HcsLink hcsRef={loan.hcsRef} />.
+            The agent now watches this loan around the clock. See it under <a className="underline" href="/positions">Positions</a>, and read <HcsLink hcsRef={loan.hcsRef} />. The same flow{" "}
+            <a className="underline" href="#mainnet">already ran on mainnet with real USDC</a>.
           </p>
         </div>
       )}

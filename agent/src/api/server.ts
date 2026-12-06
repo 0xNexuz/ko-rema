@@ -39,6 +39,7 @@ export function createApiServer(deps: {
   strategyAgent: StrategyAgent;
   loanStore: LoanStore;
   underwriteLoop: UnderwritingLoop;
+  defenseLoop?: { lastCycleAt: number };
   scenarioLab?: ScenarioLab;
   getPolicy?: () => unknown;
   assess?: (market: MarketKey, collateral?: number) => Promise<unknown>;
@@ -61,6 +62,10 @@ export function createApiServer(deps: {
         loanBookReadable: deps.loanStore.isReadable(),
         loanBookWritable: deps.loanStore.isWritable(),
         aiStrategyConfigured: deps.strategyAgent.isConfigured(),
+      },
+      loops: {
+        underwrite: { everySec: Math.round(deps.config.underwritePollMs / 1000), lastCheckAt: deps.underwriteLoop.lastCheckAt || null },
+        defense: { everySec: Math.round(deps.config.defensePollMs / 1000), lastCheckAt: deps.defenseLoop?.lastCycleAt || null },
       },
       hcs10: hcs10Status(),
       timestamp: new Date().toISOString(),

@@ -52,6 +52,18 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+export interface AgentHeartbeat {
+  loops?: {
+    underwrite: { everySec: number; lastCheckAt: number | null };
+    defense: { everySec: number; lastCheckAt: number | null };
+  };
+  hcs10?: { running: boolean; connections: number } | null;
+}
+
+export function fetchHeartbeat() {
+  return apiFetch<AgentHeartbeat>("/health");
+}
+
 export function fetchMarkets() {
   return apiFetch<{ markets: MarketWithEns[] }>("/api/markets");
 }

@@ -41,7 +41,7 @@ const MAINNET_STEPS = [
 
 export function MainnetProof() {
   return (
-    <section className="grid gap-8 lg:grid-cols-12 lg:gap-10">
+    <section id="mainnet" className="grid scroll-mt-32 gap-8 lg:grid-cols-12 lg:gap-10">
       <div className="lg:col-span-5">
         <div className="lg:sticky lg:top-32">
           <div className="label text-signal">Proven with real USDC</div>

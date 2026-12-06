@@ -29,6 +29,9 @@ export interface UnderwriteExecutionResult {
 export class UnderwritingLoop {
   private timer: NodeJS.Timeout | null = null;
   private processing = new Set<number>();
+  /** When the loop last looked for new loan requests (ms since epoch). */
+  lastCheckAt = 0;
+  decidedCount = 0;
   private loansUnderwrittenCount = 0;
   private attacksBlockedCount = 0;
 
@@ -201,20 +204,15 @@ export class UnderwritingLoop {
     let onChainTxHash: string;
     let ensMarketTxHash: string | null = null;
 
-    // Read current persistent track record from agent.ko-rema.eth on ENSv2 before incrementing
+    // The public ENS counters are read after the on-chain answer, so the borrower is not kept waiting on Sepolia.
     let prevLoans = this.loansUnderwrittenCount;
     let prevAttacks = this.attacksBlockedCount;
-    try {
-      const currentAgentEns = await this.ens.readAgentIdentity(this.config.agentEnsName);
-      prevLoans = Math.max(prevLoans, Number(currentAgentEns.loansUnderwritten) || 0);
-      prevAttacks = Math.max(prevAttacks, Number(currentAgentEns.attacksBlocked) || 0);
-    } catch {
-      // First write if agent.ko-rema.eth not yet initialized
-    }
+    const ensCounters = this.ens
+      .readAgentIdentity(this.config.agentEnsName)
+      .then((c) => ({ loans: Number(c.loansUnderwritten) || 0, attacks: Number(c.attacksBlocked) || 0 }))
+      .catch(() => null);
 
     if (decision.circuitBreakerTriggered) {
-      this.attacksBlockedCount = prevAttacks + 1;
-      this.loansUnderwrittenCount = prevLoans;
       this.marketData.setPaused(params.marketKey, true);
 
       const rejTx = await contract.rejectLoan(
@@ -252,8 +250,6 @@ export class UnderwritingLoop {
       const rc = await tx.wait();
       onChainTxHash = rc?.hash ?? tx.hash;
     } else {
-      this.loansUnderwrittenCount = prevLoans + 1;
-      this.attacksBlockedCount = prevAttacks;
       const approvedRaw = ethers.parseUnits(decision.approvedUsdc.toFixed(6), 6);
       const exitValRaw = ethers.parseUnits(decision.exitQuote.bestExitUsdc.toFixed(6), 6);
       const tx = await contract.approveLoan(
@@ -269,6 +265,19 @@ export class UnderwritingLoop {
       this.ens
         .recordBorrowerOutcome(params.borrower, "opened", params.loanId)
         .catch((err) => console.error("[ko-rema/loop1] credit name update failed:", err));
+    }
+
+    const counters = await ensCounters;
+    if (counters) {
+      prevLoans = Math.max(prevLoans, counters.loans);
+      prevAttacks = Math.max(prevAttacks, counters.attacks);
+    }
+    if (decision.circuitBreakerTriggered) {
+      this.attacksBlockedCount = prevAttacks + 1;
+      this.loansUnderwrittenCount = prevLoans;
+    } else if (decision.action !== "REJECT") {
+      this.loansUnderwrittenCount = prevLoans + 1;
+      this.attacksBlockedCount = prevAttacks;
     }
 
     // Update agent.ko-rema.eth ENSv2 track record via scoped EAC role
@@ -297,6 +306,7 @@ export class UnderwritingLoop {
       if (!this.loanStore.isWritable()) return;
       try {
         const pending = await this.loanStore.fetchPendingLoans();
+        this.lastCheckAt = Date.now();
         for (const loan of pending) {
           if (this.processing.has(loan.loanId)) continue;
           this.processing.add(loan.loanId);
@@ -308,6 +318,7 @@ export class UnderwritingLoop {
               collateralAmount: loan.collateralAmount,
               requestedUsdc: loan.requestedUsdc,
             });
+            this.decidedCount++;
           } finally {
             this.processing.delete(loan.loanId);
           }

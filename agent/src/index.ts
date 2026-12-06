@@ -127,6 +127,7 @@ async function main() {
     strategyAgent,
     loanStore,
     underwriteLoop,
+    defenseLoop,
     scenarioLab,
     getPolicy: () => currentPolicy,
     assess,

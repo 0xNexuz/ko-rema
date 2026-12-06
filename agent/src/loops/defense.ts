@@ -73,6 +73,8 @@ function parseUsdNumber(raw: string): number {
 export class DefenseLoop {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
+  /** When the loop last finished checking every market and open loan (ms since epoch). */
+  lastCycleAt = 0;
   private readonly ensBaselines = new Map<MarketKey, PublishedRiskBaseline>();
   private readonly lastDefenseAt = new Map<number, number>();
   private readonly holdStartedAt = new Map<number, number>();
@@ -493,6 +495,7 @@ export class DefenseLoop {
       this.running = true;
       try {
         await this.runCycle();
+        this.lastCycleAt = Date.now();
       } catch (err) {
         console.error("[ko-rema/loop2] Defense cycle error:", err);
       } finally {
