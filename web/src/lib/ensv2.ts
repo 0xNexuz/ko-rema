@@ -248,9 +248,9 @@ export const POLICY_ROWS: Array<{ key: string; label: string; format: (v: string
   { key: "ko-rema.baseLtvBps", label: "Starting loan to value", format: (v) => bpsToPct(v) },
   { key: "ko-rema.minLtvBps", label: "Lowest loan to value before lending stops", format: (v) => bpsToPct(v) },
   { key: "ko-rema.minOpeningHealth", label: "Health a new loan must start with", format: (v) => v },
-  { key: "ko-rema.maxHoldMinutes", label: "Longest wait before liquidating into a suspected manipulated dump", format: (v) => `${v} min` },
+  { key: "ko-rema.maxHoldMinutes", label: "Longest wait before liquidating into a suspected manipulated dump", format: (v) => (v ? `${v} min` : "") },
   { key: "ko-rema.holdMinCexHealth", label: "Health needed at the exchange price to keep waiting", format: (v) => v },
-  { key: "ko-rema.attackCostSafetyFactor", label: "Wait only if the attack cost at least this share of the loan", format: (v) => v ? `${Math.round(Number(v) * 100)}%` : v },
+  { key: "ko-rema.attackCostSafetyFactor", label: "Total lending in a market stays under this share of what it costs to fake its price", format: (v) => v ? `${Math.round(Number(v) * 100)}%` : v },
   { key: "ko-rema.perLoanCapUsdc", label: "Largest single loan", format: (v) => v ? `${Number(v).toLocaleString()} USDC` : v },
 ];
 

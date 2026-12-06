@@ -22,7 +22,23 @@ import { DataBox, Notice, PageHeader } from "@/components/ui";
 import { PixelAgent } from "@/components/art/PixelAgent";
 
 const AGENT_NAME = `agent.${ENS_ROOT_DOMAIN}`;
-const AGENT_KEYS = ["agent-context", "agent-endpoint[web]", "agent-endpoint[api]", "description"] as const;
+const AGENT_KEYS = ["agent-context", "agent-endpoint[web]", "agent-endpoint[api]", "agent-endpoint[x402]", "description"] as const;
+
+/** Public RPCs drop some reads under load; ask again for just the keys that came back empty. */
+async function fillMissing(name: string, records: Record<string, string>, keys: readonly string[]) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const missing = keys.filter((k) => !records[k]);
+    if (missing.length === 0) break;
+    await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+    try {
+      const again = await resolveTextRecords(name, missing);
+      for (const k of missing) if (again[k]) records[k] = again[k];
+    } catch {
+      /* keep what we have */
+    }
+  }
+  return records;
+}
 
 interface AgentView {
   address: string | null;
@@ -69,7 +85,7 @@ export default function AgentPage() {
     if (recs.status === "fulfilled" || identity.status === "fulfilled") {
       setAgent({
         address: addr.status === "fulfilled" ? addr.value : null,
-        records: recs.status === "fulfilled" ? recs.value : {},
+        records: await fillMissing(AGENT_NAME, recs.status === "fulfilled" ? { ...recs.value } : {}, AGENT_KEYS),
         identity: identity.status === "fulfilled" ? identity.value : null,
         verified:
           verify.status === "fulfilled"
@@ -81,7 +97,8 @@ export default function AgentPage() {
     }
 
     if (pol.status === "fulfilled" && POLICY_ROWS.some((r) => pol.value[r.key])) {
-      setPolicy({ records: pol.value, resolver: polResolver.status === "fulfilled" ? polResolver.value : null });
+      const records = await fillMissing(POLICY_ENS_NAME, { ...pol.value }, POLICY_ROWS.map((r) => r.key));
+      setPolicy({ records, resolver: polResolver.status === "fulfilled" ? polResolver.value : null });
     } else {
       setPolicyFailed(true);
     }
@@ -140,13 +157,14 @@ export default function AgentPage() {
         ) : (
           <>
             <dl className="grid grid-cols-2 gap-px border-t-[1.5px] border-paper/40 bg-paper/40 sm:grid-cols-4">
-              <Cell k="Loans underwritten" v={agent?.identity?.loansUnderwritten || "0"} />
-              <Cell k="Attacks blocked" v={agent?.identity?.attacksBlocked || "0"} />
-              <Cell k="Bad debt" v={`$${agent?.identity?.badDebtUsdc || "0.00"}`} />
-              <Cell k="Hedera account" v={agent?.identity?.hederaAccount || "Not set"} />
+              <Cell k="Loans underwritten" v={agent?.identity ? agent.identity.loansUnderwritten || "0" : "..."} />
+              <Cell k="Attacks refused" v={agent?.identity ? agent.identity.attacksBlocked || "0" : "..."} />
+              <Cell k="Bad debt" v={agent?.identity ? `$${agent.identity.badDebtUsdc || "0.00"}` : "..."} />
+              <Cell k="Hedera account" v={agent?.identity ? agent.identity.hederaAccount || "Not published" : "..."} />
             </dl>
             <p className="border-t-[1.5px] border-paper/40 bg-ink px-5 py-3 font-mono text-[11px] text-paper/65 sm:px-6">
-              Last written by the agent: {formatEnsUpdatedAt(agent?.identity?.updatedAt)}
+              Last written by the agent: {formatEnsUpdatedAt(agent?.identity?.updatedAt)}. Refused attacks
+              include the Bonzo replays anyone can start from the Borrow page.
             </p>
             <div className="grid gap-px border-t-[1.5px] border-paper/40 bg-paper/40 md:grid-cols-2">
               <div className="bg-ink p-5 sm:p-6">
@@ -154,6 +172,9 @@ export default function AgentPage() {
                 <ul className="mt-3 space-y-2 font-mono text-xs">
                   {webUrl && <EndpointLink label="Web" href={webUrl} />}
                   {apiUrl && <EndpointLink label="API" href={apiUrl} />}
+                  {agent?.records["agent-endpoint[x402]"] && (
+                    <EndpointLink label="x402 (paid)" href={agent.records["agent-endpoint[x402]"]} />
+                  )}
                   {!webUrl && !apiUrl && <li className="text-paper/70">{loading ? "Resolving..." : "No endpoints published."}</li>}
                 </ul>
                 <div className="label mt-6 text-paper/65">ERC-8004 identity</div>
@@ -224,7 +245,7 @@ export default function AgentPage() {
                   <tr key={row.key} className="border-b border-ink/20 last:border-b-0">
                     <td className="px-5 py-3 font-sans text-[14px] leading-snug sm:px-6">{row.label}</td>
                     <td className="whitespace-nowrap px-3 py-3 text-right text-sm font-semibold tabular-nums">
-                      {policy ? row.format(policy.records[row.key] || "") || "Not set" : "..."}
+                      {policy ? row.format(policy.records[row.key] || "") || "Not read, tap Refresh" : "..."}
                     </td>
                     <td className="hidden px-5 py-3 text-ink/60 md:table-cell sm:px-6">{row.key}</td>
                   </tr>

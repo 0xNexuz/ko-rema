@@ -129,6 +129,7 @@ export interface ScenarioResult {
     reasoning: string;
     model: string;
     guardrailNote?: string;
+    decidedBy?: "ai" | "rule_agreed" | "rule_overruled";
     reasonCode?: string;
     verdict?: string;
   };

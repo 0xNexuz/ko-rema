@@ -53,7 +53,7 @@ export default function LabPage() {
         Every lender reads a price as a fact. Ko-Rema treats a price move as a claim and checks it
         against the exchanges, the SaucerSwap pool and what it would cost to fake. Each scenario below
         takes today&apos;s live market, changes one thing, and runs the agent&apos;s real decision code
-        and its AI. Nothing here touches the chain; every run is logged to Hedera.
+        and its AI. No money moves and no loan is opened; each run is written to the agent's public log on Hedera.
       </PageHeader>
 
       {error && (
@@ -145,7 +145,13 @@ export default function LabPage() {
                         <p className="mt-2 font-mono text-[11px] text-paper/70">Rulebook: {r.koRema.guardrailNote}</p>
                       )}
                       <p className="mt-2 font-mono text-[11px] text-paper/60">
-                        Decided by {r.koRema.model}
+                        {r.koRema.model.startsWith("rules")
+                          ? "Decided by the rulebook (the AI did not answer in time)"
+                          : r.koRema.decidedBy === "rule_overruled"
+                          ? `The rulebook overruled the AI (${r.koRema.model})`
+                          : r.koRema.decidedBy === "rule_agreed"
+                            ? `Required by the rulebook; the AI (${r.koRema.model}) agreed`
+                            : `Chosen by the AI (${r.koRema.model}) inside the rulebook`}
                         {r.hcsRef && (
                           <>
                             {" "}·{" "}

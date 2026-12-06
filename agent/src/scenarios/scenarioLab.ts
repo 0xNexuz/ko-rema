@@ -30,7 +30,7 @@ export const SCENARIOS: Record<
   },
   full_fake: {
     title: "Everything faked at once",
-    story: "A funded attacker pushes SAUCE up 60% on SaucerSwap AND on Gate and MEXC, so every price agrees. $3,500 is already lent against SAUCE. They offer 150,000 SAUCE and ask for $500.",
+    story: "A funded attacker pushes SAUCE up 60% on SaucerSwap AND on Gate and MEXC, so every price agrees. Other borrowers have already used most of what SAUCE can safely carry. They offer 150,000 SAUCE and ask for $500.",
     market: "sauce",
     poolFactor: 1.6,
     cexFactor: 1.6,
@@ -77,6 +77,8 @@ export interface ScenarioResult {
     reasoning: string;
     model: string;
     guardrailNote?: string;
+    /** Who settled the outcome: the model's own choice, a rule the model agreed with, or a rule that overruled it. */
+    decidedBy?: "ai" | "rule_agreed" | "rule_overruled";
     reasonCode?: string;
     verdict?: string;
   };
@@ -158,8 +160,11 @@ export class ScenarioLab {
     const st = perturb(live, sc.poolFactor, sc.cexFactor, kind === "oracle_pump");
     const collateral = kind === "oracle_pump" ? 250 : kind === "pool_pump" ? 50_000 : 150_000;
     const requested = 500;
-    const openDebt = kind === "full_fake" ? 3_500 : 0;
     const attackCost = live.attackCost?.totalCostUsd;
+    // Full fake: the market is already lent up to $200 under the attack cost cap, measured live,
+    // so the cap is what decides the answer whatever SAUCE costs to fake today.
+    const capUsdc = attackCost ? attackCost * (this.config.risk.attackCostSafetyFactor ?? 0.5) : 0;
+    const openDebt = kind === "full_fake" ? (capUsdc > 0 ? Math.max(0, Math.round(capUsdc - 200)) : 3_500) : 0;
 
     const det: ValuationDecision = evaluateLoanRequest({
       marketKey: sc.market,
@@ -239,6 +244,11 @@ export class ScenarioLab {
         reasoning: checkedReasoning(strategy.reasoning, buildUnderwriteFacts(det), det, strategy),
         model: strategy.modelUsed,
         guardrailNote: strategy.guardrailNote,
+        decidedBy: strategy.clampedByGuardrail
+          ? "rule_overruled"
+          : det.circuitBreakerTriggered || det.action === "REJECT"
+            ? "rule_agreed"
+            : "ai",
         reasonCode: det.reasonCode,
       },
       ranAt: new Date().toISOString(),
@@ -292,6 +302,7 @@ export class ScenarioLab {
         reasoning: decision.reasoning,
         model: decision.modelUsed,
         guardrailNote: decision.guardrailNote,
+        decidedBy: decision.clampedByGuardrail ? "rule_overruled" : a.ctx.holdAllowed ? "ai" : "rule_agreed",
       },
       ranAt: new Date().toISOString(),
     };
