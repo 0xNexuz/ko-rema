@@ -5,6 +5,7 @@ import { Lock, RefreshCw } from "lucide-react";
 import type { AgentEnsIdentity, MarketEnsRecords } from "@ko-rema/shared";
 import { fetchMarkets, MarketWithEns } from "@/lib/api";
 import {
+  formatEnsUpdatedAt,
   ENS_ROOT_DOMAIN,
   resolveAgentFromEnsV2,
   resolveMarketFromEnsV2,
@@ -89,7 +90,7 @@ export default function MarketsPage() {
             </div>
           </div>
           <span className="chip border-paper text-paper">
-            <Lock className="h-3 w-3" /> EAC scope: ROLE_SET_TEXT only
+            <Lock className="h-3 w-3" /> EAC scope: text on its own keys only
           </span>
         </div>
 
@@ -102,6 +103,11 @@ export default function MarketsPage() {
             <IdentityCell k="badDebtUsdc" v={`$${agentIdentity.badDebtUsdc || "0.00"}`} />
             <IdentityCell k="strategyModel" v={agentIdentity.strategyModel || "—"} />
           </dl>
+        ) : null}
+        {agentIdentity ? (
+          <p className="border-t-[1.5px] border-paper/40 px-5 py-3 font-mono text-[11px] text-paper/65 sm:px-6">
+            ko-rema.updatedAt: {formatEnsUpdatedAt(agentIdentity.updatedAt)}
+          </p>
         ) : (
           <p className="border-t-[1.5px] border-paper/40 p-5 font-mono text-xs leading-relaxed text-paper/75 sm:px-6">
             {loading
@@ -172,6 +178,7 @@ export default function MarketsPage() {
                       k="loanbook"
                       v={ens?.loanbook ? `${ens.loanbook.slice(0, 8)}...` : "unset"}
                     />
+                    <RecordRow k="updatedAt" v={formatEnsUpdatedAt(ens?.updatedAt)} />
                   </dl>
                 </div>
 

@@ -115,9 +115,11 @@ async function main() {
         koRemaRegistry.setSubregistry(BigInt(state.tokenId), borrowersRegistryAddr)
       );
     }
+    // scope:agent-roles moves borrowers.<root> to the admin only owner resolver; keep it there.
+    const borrowersResolver: string = manifest.ownerResolver || mainResolver;
     const res: string = await koRemaRegistry.getResolver("borrowers");
-    if (res.toLowerCase() !== mainResolver.toLowerCase()) {
-      txs.setResolver = await send("set borrowers resolver", () => koRemaRegistry.setResolver(BigInt(state.tokenId), mainResolver));
+    if (res.toLowerCase() !== borrowersResolver.toLowerCase()) {
+      txs.setResolver = await send("set borrowers resolver", () => koRemaRegistry.setResolver(BigInt(state.tokenId), borrowersResolver));
     }
     console.log(`[ko-rema/borrowers] ${borrowersName} already registered`);
   }

@@ -5,6 +5,7 @@ import { ExternalLink, Lock, RefreshCw, Search, ShieldCheck } from "lucide-react
 import { ethers } from "ethers";
 import type { AgentEnsIdentity } from "@ko-rema/shared";
 import {
+  formatEnsUpdatedAt,
   BORROWER_KEYS,
   BorrowerCreditView,
   ENS_ROOT_DOMAIN,
@@ -144,6 +145,9 @@ export default function AgentPage() {
               <Cell k="Bad debt" v={`$${agent?.identity?.badDebtUsdc || "0.00"}`} />
               <Cell k="Hedera account" v={agent?.identity?.hederaAccount || "Not set"} />
             </dl>
+            <p className="border-t-[1.5px] border-paper/40 bg-ink px-5 py-3 font-mono text-[11px] text-paper/65 sm:px-6">
+              Last written by the agent: {formatEnsUpdatedAt(agent?.identity?.updatedAt)}
+            </p>
             <div className="grid gap-px border-t-[1.5px] border-paper/40 bg-paper/40 md:grid-cols-2">
               <div className="bg-ink p-5 sm:p-6">
                 <div className="label text-paper/65">Endpoints</div>

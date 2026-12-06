@@ -42,6 +42,8 @@ export interface AgentConfig {
   agentHcsTopicId: string;
   ensUniversalResolverAddress: string;
   ensPermissionedResolverAddress: string;
+  /** Optional; the adapter reads it from borrowers.<root> by name when empty. */
+  ensCreditResolverAddress: string;
   ensUserRegistryAddress: string;
   llmProvider: "glm" | "gemini" | "openai";
   glmApiKey: string;
@@ -108,6 +110,7 @@ export function loadConfig(): AgentConfig {
     ensUniversalResolverAddress:
       process.env.ENS_UNIVERSAL_RESOLVER_ADDRESS || ENSV2_SEPOLIA_CONTRACTS.universalResolver,
     ensPermissionedResolverAddress: process.env.ENS_PERMISSIONED_RESOLVER_ADDRESS || "",
+    ensCreditResolverAddress: process.env.ENS_CREDIT_RESOLVER_ADDRESS || "",
     ensUserRegistryAddress: process.env.ENS_USER_REGISTRY_ADDRESS || "",
     llmProvider:
       process.env.LLM_PROVIDER === "openai"

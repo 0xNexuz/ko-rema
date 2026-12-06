@@ -3,6 +3,7 @@ import {
   AgentEnsIdentity,
   ENS_AGENT_RECORD_KEYS,
   ENS_MARKET_RECORD_KEYS,
+  ENS_UPDATED_AT_KEY,
   ENSIP10_TEXT_ABI,
   ENSV2_SEPOLIA_CONTRACTS,
   ENSV2_UNIVERSAL_RESOLVER_ABI,
@@ -118,8 +119,8 @@ async function resolveTextKeysOnce(ensName: string, keys: readonly string[]): Pr
  * any centralized backend API.
  */
 export async function resolveMarketFromEnsV2(ensName: string): Promise<MarketEnsRecords> {
-  const values = await resolveTextKeysDirectly(ensName, ENS_MARKET_RECORD_KEYS);
-  const [loanbook, hcsTopic, haircut, maxLTV, capacity, statusRaw] = values;
+  const values = await resolveTextKeysDirectly(ensName, [...ENS_MARKET_RECORD_KEYS, ENS_UPDATED_AT_KEY]);
+  const [loanbook, hcsTopic, haircut, maxLTV, capacity, statusRaw, updatedAt] = values;
   const status: MarketStatus =
     statusRaw === "paused" || statusRaw === "tightened" ? statusRaw : "active";
 
@@ -131,15 +132,16 @@ export async function resolveMarketFromEnsV2(ensName: string): Promise<MarketEns
     maxLTV,
     capacity,
     status,
-    updatedAt: new Date().toISOString(),
+    // The time the agent last wrote these records, stored on chain; empty until it has.
+    updatedAt: updatedAt || "",
   };
 }
 
 export async function resolveAgentFromEnsV2(
   ensName = `agent.${ENS_ROOT_DOMAIN}`
 ): Promise<AgentEnsIdentity> {
-  const values = await resolveTextKeysDirectly(ensName, ENS_AGENT_RECORD_KEYS);
-  const [hederaAccount, hcsTopic, loansUnderwritten, attacksBlocked, badDebtUsdc, strategyModel] =
+  const values = await resolveTextKeysDirectly(ensName, [...ENS_AGENT_RECORD_KEYS, ENS_UPDATED_AT_KEY]);
+  const [hederaAccount, hcsTopic, loansUnderwritten, attacksBlocked, badDebtUsdc, strategyModel, updatedAt] =
     values;
 
   return {
@@ -150,8 +152,15 @@ export async function resolveAgentFromEnsV2(
     attacksBlocked,
     badDebtUsdc,
     strategyModel,
-    updatedAt: new Date().toISOString(),
+    updatedAt: updatedAt || "",
   };
+}
+
+/** Shows a stored ko-rema.updatedAt value, or "not yet" when the agent has not stamped the name. */
+export function formatEnsUpdatedAt(v: string | undefined): string {
+  if (!v) return "not yet";
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? v : d.toLocaleString();
 }
 
 let agentApiPromise: Promise<string | null> | null = null;

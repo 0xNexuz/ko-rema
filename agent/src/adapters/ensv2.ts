@@ -4,6 +4,7 @@ import {
   AgentEnsIdentity,
   ENS_AGENT_RECORD_KEYS,
   ENS_MARKET_RECORD_KEYS,
+  ENS_UPDATED_AT_KEY,
   ENSIP10_TEXT_ABI,
   ENSV2_PERMISSIONED_RESOLVER_ABI,
   ENSV2_UNIVERSAL_RESOLVER_ABI,
@@ -44,6 +45,12 @@ export const ENSV2_REGISTRY_ABI = [
 
 /** RegistryRolesLib (ensdomains/contracts-v2): nybble 0, authorizes registering new names. Root only. */
 export const REGISTRY_ROLE_REGISTRAR = 1n << 0n;
+
+/**
+ * Text record on borrowers.<root> (admin only resolver) that names the credit resolver: the
+ * PermissionedResolver every borrower credit name points at. The agent key cannot change it.
+ */
+export const CREDIT_RESOLVER_TEXT_KEY = "ko-rema.creditResolver";
 
 export type BorrowerOutcome = "repaid" | "liquidated" | "opened";
 
@@ -88,9 +95,12 @@ export function encodeDnsName(ensName: string): `0x${string}` {
 /**
  * Load-bearing ENSv2 + Enhanced Access Control (EAC) Adapter.
  * - Reads by name through the ENSv2 UniversalResolver; writes go to the resolver the
- *   UniversalResolver routes each name to (ENS_PERMISSIONED_RESOLVER_ADDRESS is an optional override).
- * - Writes live market risk records (*.ko-rema.eth) and agent identity/track record
- *   (agent.ko-rema.eth) using ONLY a scoped EAC text-setter signer key.
+ *   UniversalResolver routes each name to.
+ * - Market and agent names (hbarx/hbar/sauce/agent.ko-rema.eth) live on the main resolver, where the
+ *   agent key holds ROLE_SET_TEXT only on the exact keys it publishes (setter scoped EAC grants).
+ *   ENS_PERMISSIONED_RESOLVER_ADDRESS is an optional override for these names only.
+ * - Borrower credit names live on a separate credit resolver (found by name, or
+ *   ENS_CREDIT_RESOLVER_ADDRESS), where the agent may only write the ko-rema.* credit keys.
  * - Never fabricates fake records or swallows failed on-chain writes.
  */
 export class EnsV2Adapter {
@@ -99,6 +109,8 @@ export class EnsV2Adapter {
   private readonly universalResolverAddress: string;
   /** Optional override (ENS_PERMISSIONED_RESOLVER_ADDRESS). When empty, discovered per name via UR.findResolver. */
   private readonly permissionedResolverAddress: string;
+  /** Optional override (ENS_CREDIT_RESOLVER_ADDRESS). When empty, read from borrowers.<root>. */
+  private creditResolverAddress: string;
   private readonly discoveredResolvers = new Map<string, string>();
   private readonly lastWritten = new Map<string, Record<string, string>>();
   /** Read-only providers tried in order: the configured RPC, then public Sepolia RPCs. */
@@ -123,7 +135,10 @@ export class EnsV2Adapter {
     rootDomain?: string;
     /** Optional; discovered from the ENSv2 registry tree when empty. */
     borrowersRegistryAddress?: string;
+    /** Optional; read from the ko-rema.creditResolver record on borrowers.<root> when empty. */
+    creditResolverAddress?: string;
   }) {
+    this.creditResolverAddress = params.creditResolverAddress || "";
     this.rootDomain = params.rootDomain || "ko-rema.eth";
     this.borrowersRegistryAddress = params.borrowersRegistryAddress || "";
     this.universalResolverAddress = params.universalResolverAddress;
@@ -179,14 +194,22 @@ export class EnsV2Adapter {
     );
   }
 
+  /** True for borrowers.<root> and every <label>.borrowers.<root> credit name. */
+  private isBorrowerName(ensName: string): boolean {
+    const b = this.borrowersEnsName();
+    return ensName === b || ensName.endsWith(`.${b}`);
+  }
+
   /**
    * The resolver that ENSv2 itself routes `ensName` to. ENS_PERMISSIONED_RESOLVER_ADDRESS
-   * stays an optional override; otherwise the UniversalResolver walks the registry tree.
+   * stays an optional override for the market and agent names only; borrower names always
+   * follow the UniversalResolver, which walks the registry tree.
    */
   async findResolver(ensName: string): Promise<string> {
     if (
       this.permissionedResolverAddress &&
-      this.permissionedResolverAddress !== ethers.ZeroAddress
+      this.permissionedResolverAddress !== ethers.ZeroAddress &&
+      !this.isBorrowerName(ensName)
     ) {
       return this.permissionedResolverAddress;
     }
@@ -221,11 +244,14 @@ export class EnsV2Adapter {
 
   private async writeKeys(
     ensName: string,
-    entries: Array<[string, string]>
+    entries: Array<[string, string]>,
+    opts: { stampAt?: string } = {}
   ): Promise<{ updatedKeys: string[]; txHash: string } | null> {
     const prev = this.lastWritten.get(ensName) ?? {};
     const changed = entries.filter(([k, v]) => prev[k] !== v);
     if (changed.length === 0) return null;
+    // Stamp the real write time in the same multicall, only when something else changed.
+    if (opts.stampAt) changed.push([ENS_UPDATED_AT_KEY, opts.stampAt]);
 
     const { resolver } = await this.requireWriter(ensName);
     const dnsName = encodeDnsName(ensName);
@@ -260,13 +286,14 @@ export class EnsV2Adapter {
       k,
       String(next[k]),
     ]);
-    const written = await this.writeKeys(next.ensName, entries);
+    const stampAt = new Date().toISOString();
+    const written = await this.writeKeys(next.ensName, entries, { stampAt });
     if (!written) return null;
     return {
       ensName: next.ensName,
       updatedKeys: written.updatedKeys,
       txHash: written.txHash,
-      records: { ...next, updatedAt: new Date().toISOString() },
+      records: { ...next, updatedAt: stampAt },
     };
   }
 
@@ -277,13 +304,14 @@ export class EnsV2Adapter {
       k,
       String(next[k]),
     ]);
-    const written = await this.writeKeys(next.ensName, entries);
+    const stampAt = new Date().toISOString();
+    const written = await this.writeKeys(next.ensName, entries, { stampAt });
     if (!written) return null;
     return {
       ensName: next.ensName,
       updatedKeys: written.updatedKeys,
       txHash: written.txHash,
-      records: { ...next, updatedAt: new Date().toISOString() },
+      records: { ...next, updatedAt: stampAt },
     };
   }
 
@@ -329,8 +357,8 @@ export class EnsV2Adapter {
   }
 
   async readMarketRecords(ensName: string): Promise<MarketEnsRecords> {
-    const values = await this.resolveTextKeys(ensName, ENS_MARKET_RECORD_KEYS);
-    const [loanbook, hcsTopic, haircut, maxLTV, capacity, statusRaw] = values;
+    const values = await this.resolveTextKeys(ensName, [...ENS_MARKET_RECORD_KEYS, ENS_UPDATED_AT_KEY]);
+    const [loanbook, hcsTopic, haircut, maxLTV, capacity, statusRaw, updatedAt] = values;
     const status: MarketStatus =
       statusRaw === "paused" || statusRaw === "tightened" ? statusRaw : "active";
 
@@ -342,13 +370,14 @@ export class EnsV2Adapter {
       maxLTV,
       capacity,
       status,
-      updatedAt: new Date().toISOString(),
+      // The stored write time; empty until the agent has stamped this name.
+      updatedAt: updatedAt || "",
     };
   }
 
   async readAgentIdentity(ensName: string): Promise<AgentEnsIdentity> {
-    const values = await this.resolveTextKeys(ensName, ENS_AGENT_RECORD_KEYS);
-    const [hederaAccount, hcsTopic, loansUnderwritten, attacksBlocked, badDebtUsdc, strategyModel] =
+    const values = await this.resolveTextKeys(ensName, [...ENS_AGENT_RECORD_KEYS, ENS_UPDATED_AT_KEY]);
+    const [hederaAccount, hcsTopic, loansUnderwritten, attacksBlocked, badDebtUsdc, strategyModel, updatedAt] =
       values;
 
     return {
@@ -359,7 +388,7 @@ export class EnsV2Adapter {
       attacksBlocked,
       badDebtUsdc,
       strategyModel,
-      updatedAt: new Date().toISOString(),
+      updatedAt: updatedAt || "",
     };
   }
 
@@ -467,6 +496,27 @@ export class EnsV2Adapter {
     return addr;
   }
 
+  /**
+   * The PermissionedResolver that serves borrower credit names. ENS_CREDIT_RESOLVER_ADDRESS is an
+   * optional override; otherwise it is read by name: the ko-rema.creditResolver text record on
+   * borrowers.<root>, which sits on an admin only resolver the agent key cannot write.
+   */
+  async getCreditResolver(): Promise<string> {
+    if (this.creditResolverAddress && this.creditResolverAddress !== ethers.ZeroAddress) {
+      return this.creditResolverAddress;
+    }
+    const [addr] = await this.resolveTextKeys(this.borrowersEnsName(), [CREDIT_RESOLVER_TEXT_KEY], {
+      fresh: true,
+    });
+    if (!addr || !ethers.isAddress(addr) || addr === ethers.ZeroAddress) {
+      throw new Error(
+        `${this.borrowersEnsName()} has no ${CREDIT_RESOLVER_TEXT_KEY} record. Run scope:agent-roles first.`
+      );
+    }
+    this.creditResolverAddress = ethers.getAddress(addr);
+    return this.creditResolverAddress;
+  }
+
   /** Registry state of a borrower's label: owner is null when the name is not registered. */
   private async borrowerNameOwner(address: string): Promise<string | null> {
     const registryAddr = await this.getBorrowersRegistry();
@@ -483,8 +533,9 @@ export class EnsV2Adapter {
 
   /**
    * Makes sure `address` owns <label>.borrowers.ko-rema.eth and returns that name. Registers it
-   * with the agent key (registrar role on the borrowers registry only) when missing. The name is
-   * minted to the borrower, with no token roles, so it cannot be transferred or repointed.
+   * with the agent key (registrar role on the borrowers registry only) when missing, pointing at
+   * the credit resolver. The name is minted to the borrower, with no token roles, so it cannot be
+   * transferred or repointed.
    * Throws if the label is already held by a different address (10 hex char prefix collision).
    */
   async ensureBorrowerName(address: string): Promise<string> {
@@ -509,7 +560,8 @@ export class EnsV2Adapter {
     const provider = this.provider;
     const registryAddr = await this.getBorrowersRegistry();
     const label = borrowerLabel(borrower);
-    const resolver = await this.findResolver(this.borrowersEnsName());
+    // New credit names point at the credit resolver, never at the main resolver.
+    const resolver = await this.getCreditResolver();
     return this.enqueueWrite(async () => {
       const reg = new ethers.Contract(registryAddr, ENSV2_REGISTRY_ABI, wallet);
       // Re-check inside the queue: another call may have registered it already.

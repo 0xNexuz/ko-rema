@@ -228,10 +228,12 @@ async function main() {
     if (currentSub.toLowerCase() !== userRegistryAddr.toLowerCase()) {
       throw new Error(`Unexpected subregistry ${currentSub} for ${LABEL}.eth`);
     }
-    if (currentRes.toLowerCase() !== resolverAddr.toLowerCase()) {
+    // scope:agent-roles moves ko-rema.eth to the admin only owner resolver; keep it there.
+    const rootResolverAddr: string = manifest.ownerResolver || resolverAddr;
+    if (currentRes.toLowerCase() !== rootResolverAddr.toLowerCase()) {
       const tokenId = BigInt(ethers.id(LABEL));
       txs.setRootResolver = await send("set ko-rema.eth resolver", () =>
-        ethRegistry.setResolver(tokenId, resolverAddr)
+        ethRegistry.setResolver(tokenId, rootResolverAddr)
       );
     }
   }

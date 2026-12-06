@@ -52,6 +52,7 @@ export const ENSV2_PERMISSIONED_RESOLVER_ABI = [
   "function decodeSetter(bytes setter) pure returns (bytes arg, uint256 resource, uint256 roleBitmap)",
   "function grantSetterRoles(bytes setter, address account) returns (bool)",
   "function grantRoles(uint256 resource, uint256 roleBitmap, address account) returns (bool)",
+  "function roles(uint256 resource, address account) view returns (uint256)",
   "function grantRootRoles(uint256 roleBitmap, address account) returns (bool)",
   "function revokeRoles(uint256 resource, uint256 roleBitmap, address account) returns (bool)",
   "function revokeRootRoles(uint256 roleBitmap, address account) returns (bool)",

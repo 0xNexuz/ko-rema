@@ -91,7 +91,7 @@
   },
   "borrowersName": "borrowers.ko-rema.eth",
   "borrowersRegistry": "0x21cdAe51Cb45a773199956c4AcC4653179d01167",
-  "borrowersAgentRole": "ROLE_REGISTRAR (1) only",
+  "borrowersAgentRole": "ROLE_REGISTRAR (1) only; names point at creditResolver",
   "borrowersTxs": {
     "deployBorrowersRegistry": "0xdda385ec9660f47afcebba0bbb9d71debc7d2bfae8a593bbb4b315f8949a9a02",
     "registerBorrowers": "0x368b209ba7f835adb4c249548bed55f381f5b1db9872e191fea2fa4b50308d70",
@@ -119,9 +119,218 @@
       "owner": "0xb2157a3d50501F45E32C3a435916C703F4C26B94",
       "loansRepaid": 0,
       "loansLiquidated": 0,
-      "lastLoan": "setup-demo:opened",
+      "lastLoan": "scope-test:opened",
       "tier": "new",
-      "updatedAt": "2026-12-05T23:15:55.103Z"
+      "updatedAt": "2026-12-06T01:21:16.724Z"
+    },
+    "resolver": "0xF2D09219670CA2dbE6084823c7fec828616ccc5c"
+  },
+  "creditResolver": "0xF2D09219670CA2dbE6084823c7fec828616ccc5c",
+  "ownerResolver": "0xcC17d186AE4aEe5e5A932d5c99b5140231a93556",
+  "scopeTxs": {
+    "deployCreditResolver": "0xaa0daf624c21cfe93862f0831740204deec7cb90bd25d2cae03ed4c04a36d7a1",
+    "grantCreditKeys": "0x937331d74d9af6ee63d10990cdd1b8cfd1c543a75861b477a68a0212b3f21f70",
+    "grantOpsKeys": "0x708dafdacb500f5de1cbb0ba20e377dacb72962b0af05b0ee20e23bbf3ee8c16",
+    "setCreditResolverRecord": "0xd33579a173b55bc94cd3502e6a6c8e42ac8b3b9263559e1203c5aadbec74132d",
+    "copyRecords:b2157a3d50": "0x5fdfe51350feefc9cd4dce7571807e7873d1e029faf2d04f89fcbb0eb56ecf11",
+    "repoint:b2157a3d50": "0xbe8a88e1e837d7abf875da928c4fdf6dce1271e5e026111db9e3802a5500dfe7",
+    "repoint:borrowers.ko-rema.eth": "0x378c4078d4d80c6625c1b1493ff840aa1f17197b94581beb1cf806635a2e0501",
+    "repoint:ko-rema.eth": "0xcdd81ba03551b0b5dda42c10da5143e5c37db790ac74cac58cc288aa4e3fe829",
+    "revokeMainRoot": "0xdcc578139ab7db89356f867f2257a2789cd5bf0caf5acff6a7103e61623a40e1"
+  },
+  "scopedRolesProof": {
+    "checkedAt": "2026-12-06T01:19:30.640Z",
+    "mechanism": "grantSetterRoles(setText(name,key,\"\"), agent): ROLE_SET_TEXT on resource keccak256(key). Name scope by ENSv2 routing: each name points at the resolver that serves it.",
+    "agent": "0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4",
+    "routing": {
+      "ko-rema.eth": "0xcC17d186AE4aEe5e5A932d5c99b5140231a93556",
+      "agent.ko-rema.eth": "0xFA186074fB0A05e89E812e87a9284aDb1ACA99E9",
+      "hbarx.ko-rema.eth": "0xFA186074fB0A05e89E812e87a9284aDb1ACA99E9",
+      "hbar.ko-rema.eth": "0xFA186074fB0A05e89E812e87a9284aDb1ACA99E9",
+      "sauce.ko-rema.eth": "0xFA186074fB0A05e89E812e87a9284aDb1ACA99E9",
+      "policy.ko-rema.eth": "0xcC17d186AE4aEe5e5A932d5c99b5140231a93556",
+      "borrowers.ko-rema.eth": "0xcC17d186AE4aEe5e5A932d5c99b5140231a93556",
+      "b2157a3d50.borrowers.ko-rema.eth": "0xF2D09219670CA2dbE6084823c7fec828616ccc5c"
+    },
+    "roleMap": {
+      "mainResolverAgentRootRoles": "0",
+      "creditResolverAgentRootRoles": "0",
+      "ownerResolverAgentRootRoles": "0",
+      "mainResolverAgentKeys": [
+        "loanbook",
+        "hcsTopic",
+        "haircut",
+        "maxLTV",
+        "capacity",
+        "status",
+        "hederaAccount",
+        "loansUnderwritten",
+        "attacksBlocked",
+        "badDebtUsdc",
+        "strategyModel",
+        "ko-rema.updatedAt"
+      ],
+      "creditResolverAgentKeys": [
+        "ko-rema.loansRepaid",
+        "ko-rema.loansLiquidated",
+        "ko-rema.lastLoan",
+        "ko-rema.creditTier",
+        "ko-rema.updatedAt",
+        "ko-rema.recentOutcomes"
+      ]
+    },
+    "checks": [
+      {
+        "check": "setText(hbarx.ko-rema.eth, \"status\") on its resolver (main)",
+        "expect": "succeeds",
+        "result": "succeeds",
+        "detail": ""
+      },
+      {
+        "check": "multicall setText(agent.ko-rema.eth, loansUnderwritten + ko-rema.updatedAt)",
+        "expect": "succeeds",
+        "result": "succeeds",
+        "detail": ""
+      },
+      {
+        "check": "setText(ko-rema.eth, \"status\") on its resolver (owner)",
+        "expect": "reverts",
+        "result": "reverts",
+        "detail": "EACUnauthorizedAccountRoles(92841128071258279760301012838467916536975171148274095544938884798106651253953, 16, 0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4)"
+      },
+      {
+        "check": "setText(ko-rema.eth, \"url\") on the main resolver (key not granted)",
+        "expect": "reverts",
+        "result": "reverts",
+        "detail": "EACUnauthorizedAccountRoles(82567188021348311141737331054309622322150508757983697451470664581469695532784, 16, 0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4)"
+      },
+      {
+        "check": "setText(agent.ko-rema.eth, \"description\") (admin owned key on its own name)",
+        "expect": "reverts",
+        "result": "reverts",
+        "detail": "EACUnauthorizedAccountRoles(9765116797790139016836562972326110245461934396900545726927381399153059216270, 16, 0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4)"
+      },
+      {
+        "check": "setText(policy.ko-rema.eth, \"ko-rema.perLoanCapUsdc\") on its resolver",
+        "expect": "reverts",
+        "result": "reverts",
+        "detail": "EACUnauthorizedAccountRoles(51383765532388792511069736070610977136066836186673797719786857634831404262091, 16, 0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4)"
+      },
+      {
+        "check": "setText(borrowers.ko-rema.eth, \"ko-rema.creditResolver\") on its resolver",
+        "expect": "reverts",
+        "result": "reverts",
+        "detail": "EACUnauthorizedAccountRoles(7253082166644219311541336422342495459563789060290990848872369863328813601621, 16, 0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4)"
+      },
+      {
+        "check": "setText(b2157a3d50.borrowers.ko-rema.eth, \"ko-rema.lastLoan\") on its resolver (credit)",
+        "expect": "succeeds",
+        "result": "succeeds",
+        "detail": ""
+      },
+      {
+        "check": "setText(b2157a3d50.borrowers.ko-rema.eth, \"url\") on the credit resolver (key not granted)",
+        "expect": "reverts",
+        "result": "reverts",
+        "detail": "EACUnauthorizedAccountRoles(82567188021348311141737331054309622322150508757983697451470664581469695532784, 16, 0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4)"
+      },
+      {
+        "check": "setText(b2157a3d50.borrowers.ko-rema.eth, \"ko-rema.lastLoan\") on the main resolver (root role gone)",
+        "expect": "reverts",
+        "result": "reverts",
+        "detail": "EACUnauthorizedAccountRoles(9044588653756470391603419829949364313441277389682781495235192881773964639983, 16, 0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4)"
+      },
+      {
+        "check": "setText(hbarx.ko-rema.eth, \"status\") on the credit resolver",
+        "expect": "reverts",
+        "result": "reverts",
+        "detail": "EACUnauthorizedAccountRoles(92841128071258279760301012838467916536975171148274095544938884798106651253953, 16, 0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4)"
+      },
+      {
+        "check": "setAddress(60) on the main resolver",
+        "expect": "reverts",
+        "result": "reverts",
+        "detail": "EACUnauthorizedAccountRoles(89888391317382433555246715937759731908016738462804348588547497852219330431614, 1, 0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4)"
+      },
+      {
+        "check": "grantRootRoles(all) to itself on the main resolver",
+        "expect": "reverts",
+        "result": "reverts",
+        "detail": "EACCannotGrantRoles(0, 7719472615821079694904732333912527190217998977709370935963838933860875309329, 0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4)"
+      },
+      {
+        "check": "grantSetterRoles(setText(*, \"url\")) to itself on the main resolver",
+        "expect": "reverts",
+        "result": "reverts",
+        "detail": "EACCannotGrantRoles(82567188021348311141737331054309622322150508757983697451470664581469695532784, 16, 0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4)"
+      },
+      {
+        "check": "setAddress(60) on the credit resolver",
+        "expect": "reverts",
+        "result": "reverts",
+        "detail": "EACUnauthorizedAccountRoles(89888391317382433555246715937759731908016738462804348588547497852219330431614, 1, 0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4)"
+      },
+      {
+        "check": "grantRootRoles(all) to itself on the credit resolver",
+        "expect": "reverts",
+        "result": "reverts",
+        "detail": "EACCannotGrantRoles(0, 7719472615821079694904732333912527190217998977709370935963838933860875309329, 0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4)"
+      },
+      {
+        "check": "grantSetterRoles(setText(*, \"url\")) to itself on the credit resolver",
+        "expect": "reverts",
+        "result": "reverts",
+        "detail": "EACCannotGrantRoles(82567188021348311141737331054309622322150508757983697451470664581469695532784, 16, 0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4)"
+      },
+      {
+        "check": "setAddress(60) on the owner resolver",
+        "expect": "reverts",
+        "result": "reverts",
+        "detail": "EACUnauthorizedAccountRoles(89888391317382433555246715937759731908016738462804348588547497852219330431614, 1, 0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4)"
+      },
+      {
+        "check": "grantRootRoles(all) to itself on the owner resolver",
+        "expect": "reverts",
+        "result": "reverts",
+        "detail": "EACCannotGrantRoles(0, 7719472615821079694904732333912527190217998977709370935963838933860875309329, 0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4)"
+      },
+      {
+        "check": "grantSetterRoles(setText(*, \"url\")) to itself on the owner resolver",
+        "expect": "reverts",
+        "result": "reverts",
+        "detail": "EACCannotGrantRoles(82567188021348311141737331054309622322150508757983697451470664581469695532784, 16, 0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4)"
+      },
+      {
+        "check": "repoint b2157a3d50.borrowers.ko-rema.eth (borrowers registry setResolver)",
+        "expect": "reverts",
+        "result": "reverts",
+        "detail": "EACUnauthorizedAccountRoles(41604629793156185072236209918235163367048943222964219728334082410482405212160, 16777216, 0x475679A5d556A62bd82C3c0a50945a5C4E3b13A4)"
+      }
+    ],
+    "allPassed": true,
+    "liveAdapterTest": {
+      "ranAt": "2026-12-06T01:21Z",
+      "signer": "agent key",
+      "publishMarketRecords": {
+        "name": "hbarx.ko-rema.eth",
+        "tx": "0xcf1263267375f26e006ed0b4db5cb77a2dd2a659b8b34904df79d782f814f7bb",
+        "resolver": "0xFA186074fB0A05e89E812e87a9284aDb1ACA99E9",
+        "updatedAt": "2026-12-06T01:21:03.869Z"
+      },
+      "publishAgentIdentity": {
+        "name": "agent.ko-rema.eth",
+        "tx": "0xd9d0819378ac7b3365e621859d565ffd0b856d993425448eaa671e8bb2d13636",
+        "resolver": "0xFA186074fB0A05e89E812e87a9284aDb1ACA99E9",
+        "updatedAt": "2026-12-06T01:21:49.679Z"
+      },
+      "recordBorrowerOutcome": {
+        "name": "b2157a3d50.borrowers.ko-rema.eth",
+        "outcome": "opened",
+        "loanId": "scope-test",
+        "tx": "0xb8bfdf9f7f2a6c8de31280feede97c3a3b50e111b8e90472a9a22a53c8a94d05",
+        "resolver": "0xF2D09219670CA2dbE6084823c7fec828616ccc5c",
+        "readBackViaUR": "scope-test:opened"
+      }
     }
   }
 }

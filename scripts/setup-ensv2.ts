@@ -102,10 +102,12 @@ async function main() {
     ENSV2_PERMISSIONED_RESOLVER_ABI,
     agentWallet
   );
-  const hasTextRole: boolean = await resolverAsAgent.hasRootRoles(
-    ROLE_SET_TEXT,
-    agentWallet.address
-  );
+  // After scope:agent-roles the agent holds ROLE_SET_TEXT only on its own key resources
+  // (keccak256(key), via grantSetterRoles), never at root.
+  const hasRootText: boolean = await resolverAsAgent.hasRootRoles(ROLE_SET_TEXT, agentWallet.address);
+  const hasTextRole: boolean =
+    hasRootText ||
+    (await resolverAsAgent.hasRoles(BigInt(ethers.id("status")), ROLE_SET_TEXT, agentWallet.address));
   const hasAddrRole: boolean = await resolverAsAgent.hasRootRoles(
     ENSV2_SEPOLIA_CONTRACTS.roleSetAddress,
     agentWallet.address

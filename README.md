@@ -182,6 +182,8 @@ Asking it: what is 50000 SAUCE really worth, and can I borrow against it?
   verdict             APPROVE 100.00 USDC
 ```
 
+**The agent can write only where its job is, and ENS enforces it.** Three PermissionedResolvers, all deployed through the ENSv2 VerifiableFactory. The main resolver serves agent.ko-rema.eth and the three market names; there the agent has no root role, only `ROLE_SET_TEXT` granted per record key (`grantSetterRoles`) for the twelve keys it publishes, so it cannot change the description, endpoints or ERC-8004 links even on its own name. A separate credit resolver serves every borrower credit name, and there the agent may write only the six credit keys. `ko-rema.eth`, `borrowers.ko-rema.eth` and the rulebook sit on an admin only resolver where the agent holds nothing. It cannot set addresses, grant itself roles or repoint any name. Every limit is checked with calls from the agent key and recorded under `scopedRolesProof` in [`deployments.ensv2Sepolia.json`](contracts/deployments.ensv2Sepolia.json).
+
 See it all on the [Agent page](https://korema.vercel.app/agent), read in your browser straight from ENS.
 
 | What the track asks for | Where Ko-Rema does it |

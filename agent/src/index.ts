@@ -45,6 +45,7 @@ async function main() {
     chainId: ensChainId,
     universalResolverAddress: config.ensUniversalResolverAddress,
     permissionedResolverAddress: config.ensPermissionedResolverAddress,
+    creditResolverAddress: config.ensCreditResolverAddress,
     agentPrivateKey: config.ensAgentPrivateKey,
   });
   const strategyAgent = new StrategyAgent(config);

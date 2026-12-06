@@ -12,6 +12,7 @@
     "register:ensv2": "tsx ../scripts/register-ensv2.ts",
     "set:agent-identity": "tsx ../scripts/set-agent-identity.ts",
     "find:by-name": "tsx ../scripts/find-by-name.ts",
+    "register:ensv2-mainnet": "tsx ../scripts/register-ensv2-mainnet.ts",
     "e2e:live": "tsx ../scripts/run-live-e2e.ts",
     "verify:live": "tsx ../scripts/verify-live.ts",
     "demo:attack": "tsx ../scripts/replay-bonzo-attack.ts",
@@ -19,6 +20,7 @@
     "demo:drain": "tsx ../scripts/simulate-depth-drain.ts",
     "setup:policy": "tsx ../scripts/setup-policy.ts",
     "setup:borrowers": "tsx ../scripts/setup-borrowers.ts",
+    "scope:agent-roles": "tsx ../scripts/scope-agent-roles.ts",
     "register:erc8004": "tsx ../scripts/register-erc8004.ts",
     "register:hcs10": "tsx ../scripts/register-hcs10.ts",
     "ask:korema": "tsx ../scripts/ask-korema.ts"

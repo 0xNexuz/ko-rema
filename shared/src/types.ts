@@ -94,6 +94,12 @@ export const ENS_AGENT_RECORD_KEYS = [
   "strategyModel",
 ] as const;
 
+/**
+ * Real write time, stored on chain next to the market and agent records. The agent writes it in the
+ * same multicall as any changed record, so readers show when the records last changed.
+ */
+export const ENS_UPDATED_AT_KEY = "ko-rema.updatedAt" as const;
+
 export type EnsMarketRecordKey = (typeof ENS_MARKET_RECORD_KEYS)[number];
 export type EnsAgentRecordKey = (typeof ENS_AGENT_RECORD_KEYS)[number];
 
