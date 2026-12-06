@@ -11,6 +11,7 @@
     "setup:ensv2": "tsx ../scripts/setup-ensv2.ts",
     "register:ensv2": "tsx ../scripts/register-ensv2.ts",
     "set:agent-identity": "tsx ../scripts/set-agent-identity.ts",
+    "find:by-name": "tsx ../scripts/find-by-name.ts",
     "e2e:live": "tsx ../scripts/run-live-e2e.ts",
     "verify:live": "tsx ../scripts/verify-live.ts",
     "demo:attack": "tsx ../scripts/replay-bonzo-attack.ts",

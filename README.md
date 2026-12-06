@@ -167,6 +167,21 @@ ENS does four jobs here, and each one changes what the agent does.
 3. **The agent's identity: `agent.ko-rema.eth`.** It resolves to the address that signs every loan action, carries ENSIP-26 `agent-context` and `agent-endpoint[...]` records (the app finds the agent's API through them), a live track record, and **ENSIP-25 links to its ERC-8004 registrations**: agent [#439 on Hedera testnet](https://hashscan.io/testnet/transaction/0x8b542324415a10ee295c30e566ebe72e819784a1928b7b89b5ec1ce37b3ecf47) and [#11902 on Sepolia](https://sepolia.etherscan.io/tx/0x874a4448a3f84a1d53fb18e0b9fbfdd2fadd7e9b1bb56c75305edec2d26df6a4).
 4. **The public circuit breaker.** Each market name (`hbarx`, `hbar`, `sauce`) holds that market's live risk settings and `status`. When the agent pauses a market, anyone can see it by name, and the app stops borrowing even if our server is down.
 
+**Found by name, used by name.** An outside agent needs only `agent.ko-rema.eth`. From ENS it learns which address signs Ko-Rema's actions, where its API and pay-per-answer endpoint are, and where its decisions are logged (`ko-rema.proof`, so the self-written counters can be recounted on Hedera), then asks it a question. Run it: `npm --workspace=agent run find:by-name`.
+
+```text
+Resolved agent.ko-rema.eth through the ENSv2 UniversalResolver:
+  signs its actions with   0x40e37983b7A57Ae65bf3e5774D2Eeb226797f7aF
+  API                      https://ko-rema-agent.onrender.com
+  pay per answer (x402)    https://ko-rema-agent.onrender.com/x402
+  decisions logged at      https://hashscan.io/testnet/topic/0.0.11742470
+Asking it: what is 50000 SAUCE really worth, and can I borrow against it?
+  exchange value      $407.00
+  real SaucerSwap exit $399.39
+  cost to fake price  $6,790
+  verdict             APPROVE 100.00 USDC
+```
+
 See it all on the [Agent page](https://korema.vercel.app/agent), read in your browser straight from ENS.
 
 | What the track asks for | Where Ko-Rema does it |

@@ -67,6 +67,8 @@ async function main() {
     ["agent-endpoint[web]", APP_URL],
     ["agent-endpoint[api]", API_URL],
     ["agent-endpoint[x402]", `${API_URL}/x402`],
+    ["ko-rema.proof", `https://hashscan.io/testnet/topic/${config.agentHcsTopicId}`],
+    ["ko-rema.proofNote", "The counters on this name are written by the agent. Every decision behind them is on this Hedera Consensus Service topic, written before the action, so anyone can recount them."],
     ["url", APP_URL],
     ["description", "AI lending agent on Hedera that lends against the real exit, not the oracle price."],
   ];
