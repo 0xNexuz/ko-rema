@@ -102,15 +102,35 @@ async function resolveTextKeysOnce(ensName: string, keys: readonly string[]): Pr
     provider
   );
 
-  return Promise.all(
-    keys.map(async (key) => {
-      const calldata = textIface.encodeFunctionData("text", [node, key]);
-      const [rawResult] = await universal.resolve(dnsName, calldata);
-      if (!rawResult || rawResult === "0x") return "";
-      const [decoded] = textIface.decodeFunctionResult("text", rawResult);
-      return String(decoded);
+  const readOne = async (key: string): Promise<string | null> => {
+    const calldata = textIface.encodeFunctionData("text", [node, key]);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const [rawResult] = await universal.resolve(dnsName, calldata);
+        if (!rawResult || rawResult === "0x") return "";
+        const [decoded] = textIface.decodeFunctionResult("text", rawResult);
+        return String(decoded);
+      } catch {
+        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+      }
+    }
+    return null;
+  };
+
+  // Public RPCs rate limit bursts: read at most 4 records at a time, retry each, and only fail
+  // the whole name if nothing at all could be read.
+  const out: Array<string | null> = new Array(keys.length).fill(null);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(4, keys.length) }, async () => {
+      while (next < keys.length) {
+        const i = next++;
+        out[i] = await readOne(keys[i]);
+      }
     })
   );
+  if (out.every((v) => v === null)) throw new Error("ENS unreachable");
+  return out.map((v) => v ?? "");
 }
 
 /**

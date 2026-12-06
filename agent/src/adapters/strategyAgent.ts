@@ -117,6 +117,14 @@ export function verifyAndClampStrategy(
   };
 }
 
+/** The first {...} object in a model reply, tolerating code fences or text around it. */
+export function extractJson(text: string): string {
+  const t = text.split("```json").join("").split("```").join("").trim();
+  const start = t.indexOf("{");
+  const end = t.lastIndexOf("}");
+  return start >= 0 && end > start ? t.slice(start, end + 1) : t;
+}
+
 const usd = (n: number) => `$${n.toFixed(2)}`;
 const pct = (bps: number) => (bps > 100_000 ? "over 1,000%" : `${(bps / 100).toFixed(1)}%`);
 
@@ -361,13 +369,30 @@ export class StrategyAgent {
         : `openai:${this.config.openaiModel}`;
   }
 
+  /** One model call at a time: the free GLM tier rejects parallel calls, which used to drop the agent to rules-only. */
+  private queue: Promise<unknown> = Promise.resolve();
+
   private async complete(prompt: string): Promise<string> {
     if (!this.isConfigured()) throw new Error("No LLM API key configured");
-    return this.config.llmProvider === "glm"
-      ? this.callGlm(prompt)
-      : this.config.llmProvider === "gemini"
-        ? this.callGemini(prompt)
-        : this.callOpenAi(prompt);
+    const run = async (): Promise<string> => {
+      let lastErr: unknown;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          return this.config.llmProvider === "glm"
+            ? await this.callGlm(prompt)
+            : this.config.llmProvider === "gemini"
+              ? await this.callGemini(prompt)
+              : await this.callOpenAi(prompt);
+        } catch (err) {
+          lastErr = err;
+          await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+        }
+      }
+      throw lastErr;
+    };
+    const next = this.queue.then(run, run);
+    this.queue = next.catch(() => undefined);
+    return next;
   }
 
   /**
@@ -440,7 +465,7 @@ export class StrategyAgent {
     if (!sane) return clampDefenseDecision({}, ctx, "rules-only (inputs out of range)");
     try {
       const text = await this.complete(prompt);
-      raw = JSON.parse(text.replace(/^```json\s*/i, "").replace(/```$/i, "").trim());
+      raw = JSON.parse(extractJson(text));
     } catch (err) {
       console.error("[ko-rema/defense-ai] LLM unavailable, fixed rules decide alone:", err);
       modelUsed = "rules-only (AI unavailable)";
@@ -610,7 +635,7 @@ export class StrategyAgent {
   }
 
   private parseJsonOutput(rawText: string): RawAiStrategyOutput {
-    const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+    const cleaned = extractJson(rawText);
     const parsed = JSON.parse(cleaned) as Partial<RawAiStrategyOutput>;
     if (!parsed.strategyAction || typeof parsed.reasoning !== "string") {
       throw new Error(`Invalid JSON strategy payload from LLM: ${cleaned}`);
