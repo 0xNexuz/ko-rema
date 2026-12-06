@@ -13,6 +13,7 @@ import { UnderwritingLoop } from "../loops/underwrite.js";
 import { DemoActions, UserFacingError } from "./demoActions.js";
 import { ScenarioKind, ScenarioLab, SCENARIOS } from "../scenarios/scenarioLab.js";
 import { hcs10Status } from "../hcs10/index.js";
+import { mountX402 } from "./x402.js";
 
 /** Logs the real error and sends the user one plain sentence (never a stack trace or raw code). */
 function sendError(res: express.Response, err: unknown, plain: string, status = 503) {
@@ -40,6 +41,7 @@ export function createApiServer(deps: {
   underwriteLoop: UnderwritingLoop;
   scenarioLab?: ScenarioLab;
   getPolicy?: () => unknown;
+  assess?: (market: MarketKey, collateral?: number) => Promise<unknown>;
 }) {
   const app = express();
   app.use(cors());
@@ -312,6 +314,15 @@ export function createApiServer(deps: {
       sendError(res, err, "The attack replay couldn't start right now. Please try again in a minute.");
     }
   });
+
+  // x402 pay per answer (free price list at GET /x402). Paid routes fail closed on their own.
+  if (deps.assess) {
+    mountX402(app, {
+      config: deps.config,
+      assess: deps.assess,
+      quote: (m, c, u, b) => deps.underwriteLoop.quoteRequest(m, c, u, b),
+    });
+  }
 
   return app;
 }

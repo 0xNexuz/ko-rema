@@ -96,6 +96,27 @@ async function main() {
     marketData.loadMarketState(k).catch((err) => console.error(`[ko-rema] warmup ${k} failed:`, err));
   }
 
+  // "What is this really worth / is this price real?" Same evidence the lab uses, no model call.
+  // Shared by the HCS-10 brain and the paid x402 endpoint.
+  const assess = async (market: "hbarx" | "hbar" | "sauce", collateral?: number) => {
+    const size = collateral ?? (market === "sauce" ? 10_000 : 1_000);
+    const st = await marketData.loadMarketState(market, [size]);
+    const exitQuote = computeExitQuote(st.quoteV2AtSize, st.v3Bids, size, st.v2RouteDescription);
+    const spotDivergenceBps = st.snapshot.spotDivergenceBps;
+    return {
+      market,
+      collateralAmount: size,
+      oraclePriceUsd: st.oraclePriceUsd,
+      oracleSource: st.oracleSource,
+      exitQuote,
+      spotDivergenceBps,
+      manipulationFlagged: spotDivergenceBps > config.risk.maxDivergenceBps || st.oracleReplayActive,
+      attackCostUsd: st.attackCost?.totalCostUsd,
+      attackTargetRisePct: st.attackCost?.targetRisePct,
+      marketStatus: st.snapshot.status,
+    };
+  };
+
   const app = createApiServer({
     config,
     marketData,
@@ -107,6 +128,7 @@ async function main() {
     underwriteLoop,
     scenarioLab,
     getPolicy: () => currentPolicy,
+    assess,
   });
 
   app.listen(config.apiPort, () => {
@@ -124,25 +146,7 @@ async function main() {
       const states = await Promise.allSettled(keys.map((k) => marketData.loadMarketState(k)));
       return states.flatMap((s) => (s.status === "fulfilled" ? [s.value.snapshot] : []));
     },
-    // "What is this really worth / is this price real?" Same evidence the lab uses, no model call.
-    assess: async (market, collateral) => {
-      const size = collateral ?? (market === "sauce" ? 10_000 : 1_000);
-      const st = await marketData.loadMarketState(market, [size]);
-      const exitQuote = computeExitQuote(st.quoteV2AtSize, st.v3Bids, size, st.v2RouteDescription);
-      const spotDivergenceBps = st.snapshot.spotDivergenceBps;
-      return {
-        market,
-        collateralAmount: size,
-        oraclePriceUsd: st.oraclePriceUsd,
-        oracleSource: st.oracleSource,
-        exitQuote,
-        spotDivergenceBps,
-        manipulationFlagged: spotDivergenceBps > config.risk.maxDivergenceBps || st.oracleReplayActive,
-        attackCostUsd: st.attackCost?.totalCostUsd,
-        attackTargetRisePct: st.attackCost?.targetRisePct,
-        marketStatus: st.snapshot.status,
-      };
-    },
+    assess,
   }).catch(() => undefined);
 }
 

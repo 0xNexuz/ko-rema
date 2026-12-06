@@ -29,7 +29,10 @@ Lends USDC on Hedera against HBARX, HBAR and SAUCE. Values collateral at min(ora
 POST ${API_URL}/api/quote
 {"marketKey":"hbarx","collateralAmount":2000,"requestedUsdc":100}
 
-Returns APPROVE, DOWNSIZE_APPROVE or REJECT with the oracle value, the real exit quote and the reason.`;
+Returns APPROVE, DOWNSIZE_APPROVE or REJECT with the oracle value, the real exit quote and the reason.
+
+## Pay per answer (x402, Hedera testnet, HBAR)
+GET ${API_URL}/x402 lists prices. POST ${API_URL}/x402/assess (0.05 HBAR) and ${API_URL}/x402/quote (0.1 HBAR) answer 402 until paid with the Hedera exact scheme.`;
 
 async function main() {
   const config = loadConfig();
@@ -63,6 +66,7 @@ async function main() {
     ],
     ["agent-endpoint[web]", APP_URL],
     ["agent-endpoint[api]", API_URL],
+    ["agent-endpoint[x402]", `${API_URL}/x402`],
     ["url", APP_URL],
     ["description", "AI lending agent on Hedera that lends against the real exit, not the oracle price."],
   ];
