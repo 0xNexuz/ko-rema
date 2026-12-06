@@ -21,6 +21,8 @@ Built for [ETHGlobal Agentic Markets](https://ethglobal.com/events/agenticmarket
 - `npm run verify` finds the agent from the name `agent.ko-rema.eth` alone, then asks it for a live quote.
 - `npm run credit -- <wallet address>` reads any borrower's credit name on ENS. Your credit follows you by name: any lender can read it and price you from it, not only Ko-Rema.
 
+For example, a borrower repaid loan #24 ([repay on HashScan](https://hashscan.io/testnet/transaction/0xf6ecb5b1567baf578f68e4a97a67900d39f9e5bbd8098c9e561cc3a92ffde26f)), and within a minute the agent moved them from `new` to `good` on [870083a9a3.borrowers.ko-rema.eth](https://sepolia.app.ens.domains/870083a9a3.borrowers.ko-rema.eth). Their next Ko-Rema loan gets 1.5% more loan to value, and `npm run credit` shows how any other lender could price them from the same name.
+
 ![Ko-Rema home page](docs/images/hero.jpg)
 
 ---
@@ -106,10 +108,10 @@ Everything below ran on Hedera testnet and can be checked on HashScan.
 | A SAUCE loan whose exit health was 1.138, inside the 1.15 warning band (it was opened at the full limit before the 1.25 opening health rule existed) | The AI chose a **partial unwind of 30%**: "Selling 30% collateral would repay $115.37 debt, improving health to 1.253." The agent re-quoted that exact chunk on SaucerSwap ($115.47) and sold it on chain | [loan approved](https://hashscan.io/testnet/transaction/0xe524b90cf7d99ff617c8bea73e6ff8cb7b71bf6eb089c22dc063f06831c52ff7) · [AI decision on HCS](https://hashscan.io/testnet/topic/0.0.11742474) · [unwind sale](https://hashscan.io/testnet/transaction/0x1b2d7c09e4a389c9d688b7c3a93443750569ac651f43ca2ad531d68c377a33ee) |
 | Lab scenario "dumped pool" run on the deployed agent | The model chose **HOLD**: "The pool is 44.9% below exchange prices while exchange health is 1.250, indicating a manufactured dump." Logged as a simulation | [agent topic](https://hashscan.io/testnet/topic/0.0.11742470) (message 8) |
 
-**What is real and what is not.**
+**How the testnet app matches mainnet.**
 
-- Loans, the decision log and ENS records are real transactions on Hedera testnet and Ethereum Sepolia.
-- Collateral and USDC on testnet are test tokens we deployed, because SaucerSwap's pools live on mainnet.
+- Loans, the decision log and ENS records are real transactions on Hedera testnet and Ethereum Sepolia. The same code ran a real loan on mainnet (below).
+- Collateral and USDC on testnet are test tokens, so anyone can try it for free. Every price behind them comes from mainnet.
 - Sell quotes are real: every quote is a `QuoterV2.quoteExactInput` call against SaucerSwap's mainnet pools ([`saucerswapV2.ts`](agent/src/adapters/saucerswapV2.ts)).
 - On testnet, liquidations sell through a stand-in router. Before each chunk the agent sets that router to fill at the real mainnet quote for that exact chunk, so testnet fills match what SaucerSwap would pay.
 - The fake oracle (`MockOracle`) plays the role of the feed Bonzo trusted. The agent only reads it for 5 minutes after the replay writes to it. The rest of the time the oracle is the exchange prices above. If every exchange source is down, the agent falls back to the DefiLlama aggregate, which can include SaucerSwap volume, and says so in the price's source label.

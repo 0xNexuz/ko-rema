@@ -9,7 +9,7 @@ import { ethers } from "ethers";
  *
  * Usage: npx tsx scripts/read-credit.ts [walletAddress]
  */
-const WALLET = process.argv[2] || "0xb2157a3d50501F45E32C3a435916C703F4C26B94";
+const WALLET = process.argv[2] || "0x870083A9A378B6CeB6d9e2edD4d6B8d472f8094D";
 const UR = "0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe";
 const RPCS = ["https://ethereum-sepolia-rpc.publicnode.com", "https://sepolia.drpc.org"];
 const iface = new ethers.Interface(["function text(bytes32,string) view returns (string)"]);
