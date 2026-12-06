@@ -230,6 +230,8 @@ export interface MarketSnapshot {
   v3BidDepthUsdc: number;
   /** Live cost to fake this market's price (oracle books + pool) to the break-even point. */
   attackCostUsd?: number;
+  /** True when an order book ran out before the target: the real cost is higher. */
+  attackCostIsLowerBound?: boolean;
   orderbookTelemetry: OrderbookTelemetry;
   updatedAt: string;
 }

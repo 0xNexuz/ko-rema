@@ -130,6 +130,7 @@ export interface ScenarioResult {
     model: string;
     guardrailNote?: string;
     reasonCode?: string;
+    verdict?: string;
   };
   hcsRef?: string;
   ranAt: string;

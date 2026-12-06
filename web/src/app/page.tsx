@@ -224,6 +224,7 @@ export default function BorrowPage() {
     setTxBanner(null);
     try {
       const r = await startAttackReplay();
+      setDecision(null);
       setMarketKey("sauce");
       setTxBanner({
         tone: "emerald",
@@ -445,6 +446,7 @@ export default function BorrowPage() {
                   <span>haircut: {ensDirectRecord.haircut || "—"}</span>
                   <span>maxLTV: {ensDirectRecord.maxLTV || "—"}</span>
                   <span>market capacity: {ensDirectRecord.capacity || "—"}</span>
+                  <span className="text-ink/60">(published on ENS at the last regime change; the quote uses live numbers)</span>
                   <span className="truncate">hcs: {ensDirectRecord.hcsTopic || "—"}</span>
                 </div>
               ) : (
@@ -557,7 +559,7 @@ export default function BorrowPage() {
                 )}
                 {typeof decision.attackCostUsdc === "number" && (
                   <div className="mt-1 font-mono text-[11px] text-white/80">
-                    Cost to fake this price right now: ${Math.round(decision.attackCostUsdc).toLocaleString("en-US")}
+                    Cost to fake this price right now: {decision.attackCostDetail?.isLowerBound ? "at least " : ""}${Math.round(decision.attackCostUsdc).toLocaleString("en-US")}
                   </div>
                 )}
                 {decision.explanation && (

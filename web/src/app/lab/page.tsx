@@ -76,7 +76,7 @@ export default function LabPage() {
               <div key={mk.key} className="box px-4 py-4">
                 <div className="label text-ink/65">{(mk.symbol || mk.key).toUpperCase()}</div>
                 <div className="mt-2 font-mono text-2xl font-semibold tabular-nums">
-                  {mk.attackCostUsd ? money(mk.attackCostUsd) : "measuring..."}
+                  {mk.attackCostUsd ? `${mk.attackCostIsLowerBound ? "at least " : ""}${money(mk.attackCostUsd)}` : "measuring..."}
                 </div>
                 <div className="mt-1 font-mono text-[11px] text-ink/65">
                   {mk.attackCostUsd
@@ -134,7 +134,12 @@ export default function LabPage() {
                         <PixelAgent mood={moodFor(r.koRema.action)} className="h-12 w-auto shrink-0" />
                         <div className="font-display text-xl uppercase leading-tight">{r.koRema.action}</div>
                       </div>
-                      <p className="mt-3 text-[14px] leading-relaxed text-paper/90">{r.koRema.reasoning}</p>
+                      {r.koRema.verdict && (
+                        <p className="mt-3 font-mono text-[12px] uppercase tracking-wide text-paper/80">
+                          Its read of the move: {r.koRema.verdict.replace(/_/g, " ").toLowerCase()}
+                        </p>
+                      )}
+                      <p className="mt-2 text-[14px] leading-relaxed text-paper/90">{r.koRema.reasoning}</p>
                       {r.koRema.guardrailNote && (
                         <p className="mt-2 font-mono text-[11px] text-paper/70">Rulebook: {r.koRema.guardrailNote}</p>
                       )}

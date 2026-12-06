@@ -35,14 +35,33 @@ function dnsEncodeHex(name: string): `0x${string}` {
   return `0x${chunks.map((b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 
-function getEnsProvider(): ethers.JsonRpcProvider {
-  const chainId = ENS_RPC_URL.includes("sepolia") ? 11155111 : 1;
+let ensProvider: ethers.AbstractProvider | null = null;
+
+/** The configured RPC first, then public Sepolia RPCs: one slow or rate limited RPC no longer breaks the page. */
+function getEnsProvider(): ethers.AbstractProvider {
+  if (ensProvider) return ensProvider;
+  const chainId = ENS_RPC_URL.includes("sepolia") || !ENS_RPC_URL.includes("mainnet") ? 11155111 : 1;
   const net = ethers.Network.from(chainId);
-  return new ethers.JsonRpcProvider(ENS_RPC_URL, net, {
-    staticNetwork: net,
-    batchMaxCount: 4,
-  });
+  const urls = Array.from(
+    new Set(
+      chainId === 11155111
+        ? [ENS_RPC_URL, "https://ethereum-sepolia-rpc.publicnode.com", "https://sepolia.drpc.org", "https://1rpc.io/sepolia"]
+        : [ENS_RPC_URL]
+    )
+  );
+  const providers = urls.map(
+    (url, i) => ({
+      provider: new ethers.JsonRpcProvider(url, net, { staticNetwork: net, batchMaxCount: 4 }),
+      priority: i + 1,
+      stallTimeout: 2_500,
+      weight: 1,
+    })
+  );
+  ensProvider = new ethers.FallbackProvider(providers, net, { quorum: 1 });
+  return ensProvider;
 }
+
+const textCache = new Map<string, { at: number; values: string[] }>();
 
 /**
  * Resolves text records strictly by name through the ENSv2 UniversalResolver.
@@ -53,6 +72,25 @@ async function resolveTextKeysDirectly(
   ensName: string,
   keys: readonly string[]
 ): Promise<string[]> {
+  const cacheKey = `${ensName}|${keys.join(",")}`;
+  const hit = textCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < 8_000) return hit.values;
+  try {
+    const values = await resolveTextKeysOnce(ensName, keys);
+    textCache.set(cacheKey, { at: Date.now(), values });
+    return values;
+  } catch (err) {
+    if (hit) return hit.values;
+    // One retry: public RPCs drop the occasional request.
+    const values = await resolveTextKeysOnce(ensName, keys).catch(() => {
+      throw err;
+    });
+    textCache.set(cacheKey, { at: Date.now(), values });
+    return values;
+  }
+}
+
+async function resolveTextKeysOnce(ensName: string, keys: readonly string[]): Promise<string[]> {
   const provider = getEnsProvider();
   const node = ethers.namehash(ensName);
   const dnsName = dnsEncodeHex(ensName);
