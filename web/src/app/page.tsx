@@ -512,22 +512,28 @@ export default function BorrowPage() {
                       {balance == null ? "..." : balance.toLocaleString("en-US", { maximumFractionDigits: 2 })}
                     </span>
                   </div>
-                  <button
-                    id="faucet-btn"
-                    onClick={handleFaucet}
-                    disabled={faucetBusy}
-                    className={`btn mt-3 w-full !py-2.5 text-sm ${hasTokens ? "" : "btn-borrow"}`}
-                  >
-                    {faucetBusy ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" /> Sending test tokens...
-                      </>
-                    ) : hasTokens ? (
-                      `Get more test ${sym}`
-                    ) : (
-                      `Get free test ${sym}`
-                    )}
-                  </button>
+                  {hasTokens ? (
+                    <button
+                      id="faucet-btn"
+                      onClick={handleFaucet}
+                      disabled={faucetBusy}
+                      className="mt-2 font-mono text-[12px] text-ink/70 underline underline-offset-4 hover:text-signal"
+                    >
+                      {faucetBusy ? "Sending test tokens..." : `Need more? Get test ${sym}`}
+                    </button>
+                  ) : (
+                    <button id="faucet-btn" onClick={handleFaucet} disabled={faucetBusy} className="btn btn-borrow mt-3 w-full !py-3">
+                      {faucetBusy ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" /> Sending test tokens...
+                        </>
+                      ) : (
+                        <>
+                          Get free test {sym} <ArrowRight className="h-4 w-4" />
+                        </>
+                      )}
+                    </button>
+                  )}
                   {faucetNote && (
                     <p className={`mt-3 border-l-4 pl-3 text-[13px] leading-relaxed ${faucetNote.ok ? "border-borrow" : "border-signal"}`} role="status">
                       {faucetNote.text}
@@ -559,7 +565,7 @@ export default function BorrowPage() {
               )}
             </div>
 
-            {address && (
+            {address && (hasTokens || loan) && (
             <button onClick={handleOnChainRequest} disabled={ensPaused || loan?.stage === "approve" || loan?.stage === "request"} className="btn btn-borrow w-full !py-3.5">
               {ensPaused ? (
                 `${sym} is paused`
