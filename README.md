@@ -2,13 +2,19 @@
 
 > **Every lender reads a price as a fact. Ko-Rema treats it as a claim.**
 
+**Bonzo attack, replayed live on Hedera testnet:** a normal lender pays out $500 against 250 SAUCE. Ko-Rema pays $0, refuses the loan and pauses SAUCE, with its reason written to Hedera first.
+
+**Why Hedera:** the $9M Bonzo hack happened on Hedera. Ko-Rema prices every loan against SaucerSwap's real exit and logs every decision to HCS before it acts.
+
 Ko-Rema is an AI lending agent on Hedera. You deposit HBARX, HBAR or SAUCE and borrow USDC. Before it lends, and while your loan is open, the agent asks one question every lender skips: **is this price real?** It checks the exchanges, the real SaucerSwap sell quote for your exact size, and what it would cost someone to fake the price, then acts differently depending on the answer.
 
 **[Watch the 3 minute demo](https://youtu.be/ggGbF9sY0zw)** · **[Try to fool it →](https://korema.vercel.app/lab)** Six attacks and market events, decided live by the agent next to what a naive lender does.
 
 **Live app:** [korema.vercel.app](https://korema.vercel.app) · **Repository:** [0xNexuz/ko-rema](https://github.com/0xNexuz/ko-rema) · **Agent status:** [ko-rema-agent.onrender.com/health](https://ko-rema-agent.onrender.com/health)
 
-Built for [ETHGlobal Agentic Markets](https://ethglobal.com/events/agenticmarkets). Prize tracks: **Hedera, Smartest DeFi Agent** and **ENS, Best Integration of AI Agents with ENSv2**. How we used AI to build it, and why the first five commits landed together: [AI_USAGE.md](AI_USAGE.md).
+Built for [ETHGlobal Agentic Markets](https://ethglobal.com/events/agenticmarkets). Prize tracks: **Hedera, Smartest DeFi Agent** and **ENS, Best Integration of AI Agents with ENSv2**. How I used AI to build it, and why the first five commits landed together: [AI_USAGE.md](AI_USAGE.md).
+
+**For judges, no wallet needed:** [replay the Bonzo attack](https://korema.vercel.app) (one button on the home page) · [try to fool it in the Lab](https://korema.vercel.app/lab) · [the agent's ENS identity and rulebook](https://korema.vercel.app/agent) · [its decision log on HashScan](https://hashscan.io/testnet/topic/0.0.11742474)
 
 ![Ko-Rema home page](docs/images/hero.jpg)
 
