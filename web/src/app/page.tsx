@@ -178,11 +178,13 @@ export default function BorrowPage() {
       return;
     }
     try {
-      const token = new ethers.Contract(activeMarket.tokenAddress, ERC20_MINIMAL_ABI, signer);
+      // Read through the provider, not the signer: a brand new Hedera wallet has no account yet,
+      // and a call sent "from" it fails until it first receives HBAR.
+      const token = new ethers.Contract(activeMarket.tokenAddress, ERC20_MINIMAL_ABI, signer.provider);
       const raw: bigint = await token.balanceOf(address);
       setBalance(Number(ethers.formatUnits(raw, activeMarket.decimals)));
     } catch {
-      setBalance(null);
+      setBalance((prev) => prev ?? 0);
     }
   }, [signer, address, activeMarket]);
 
@@ -292,7 +294,7 @@ export default function BorrowPage() {
         ok: true,
         text: `${r.amount.toLocaleString("en-US")} test ${r.symbol}${r.gasHbar > 0 ? ` and ${r.gasHbar} HBAR for gas` : ""} are in your wallet. Now ask for a loan below.`,
       });
-      setTimeout(loadBalance, 3000);
+      [3000, 7000, 12000].forEach((ms) => setTimeout(loadBalance, ms));
     } catch (err) {
       setFaucetNote({ ok: false, text: err instanceof Error ? err.message : "Please try again in a minute." });
     } finally {
