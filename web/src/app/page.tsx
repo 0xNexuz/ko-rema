@@ -404,6 +404,7 @@ export default function BorrowPage() {
                 return (
                   <button
                     key={k}
+                    id={`market-${k}`}
                     role="radio"
                     aria-checked={selected}
                     onClick={() => {
@@ -508,10 +509,10 @@ export default function BorrowPage() {
             </button>
 
             <div className="grid gap-2 sm:grid-cols-2">
-              <button onClick={handleFaucet} disabled={faucetBusy} className="btn w-full !py-2.5 text-sm">
+              <button id="faucet-btn" onClick={handleFaucet} disabled={faucetBusy} className="btn w-full !py-2.5 text-sm">
                 {faucetBusy ? "Sending test tokens..." : address ? `Get test ${marketKey.toUpperCase()}` : "Connect to get test tokens"}
               </button>
-              <button onClick={handleReplay} disabled={replayBusy} className="btn w-full !py-2.5 text-sm">
+              <button id="replay-btn" onClick={handleReplay} disabled={replayBusy} className="btn w-full !py-2.5 text-sm">
                 {replayBusy ? "Starting replay..." : "Replay the Bonzo attack"}
               </button>
             </div>
