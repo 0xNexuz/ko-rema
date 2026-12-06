@@ -214,8 +214,46 @@ export interface DefenseContext {
   holdReason?: string;
 }
 
+export type MoveVerdict = "MANUFACTURED_DUMP" | "REAL_MOVE" | "UNSURE";
+
+/** Defense text is kept only if every figure in it appears in the facts; otherwise it is rewritten. */
+export function checkedDefenseReasoning(
+  reasoning: string,
+  ctx: DefenseContext,
+  action: string,
+  sellTokens: number,
+  chunkCount: number
+): string {
+  const fallback =
+    action === "HOLD"
+      ? ctx.health < 1
+        ? `Holding: ${ctx.holdReason ?? "the rulebook permits a hold"}`
+        : `Holding: exit health ${ctx.health.toFixed(3)} is above the liquidation line.`
+      : action === "PARTIAL_UNWIND"
+        ? `Selling ${sellTokens} ${ctx.symbol} early in ${chunkCount} chunk(s) to bring health back up from ${ctx.health.toFixed(3)}.`
+        : `Liquidating in ${chunkCount} chunk(s): exit health ${ctx.health.toFixed(3)} is below 1.000${ctx.holdReason ? ` and ${ctx.holdReason.charAt(0).toLowerCase()}${ctx.holdReason.slice(1)}` : ""}`;
+  const text = reasoning.trim();
+  if (!text) return fallback;
+  const allowed = new Set<string>();
+  const add = (t: string) => {
+    for (const m of t.matchAll(/([0-9][0-9,]*\.?[0-9]*)/g)) {
+      const n = Number(m[1].replace(/,/g, ""));
+      if (Number.isFinite(n)) {
+        allowed.add(n.toFixed(1));
+        allowed.add(n.toFixed(0));
+      }
+    }
+  };
+  [...ctx.facts, String(sellTokens), String(chunkCount), String(ctx.minChunks), "50", "1.0", "1.000"].forEach(add);
+  const used = [...text.matchAll(/([0-9][0-9,]*\.?[0-9]*)/g)].map((m) => Number(m[1].replace(/,/g, "")));
+  const ok = used.every((n) => !Number.isFinite(n) || allowed.has(n.toFixed(1)) || allowed.has(n.toFixed(0)));
+  return ok ? text : fallback;
+}
+
 export interface DefenseDecision {
   action: "HOLD" | "PARTIAL_UNWIND" | "CHUNKED_LIQUIDATION";
+  /** The model's own reading of the price move, from raw evidence. */
+  verdict?: MoveVerdict;
   /** Collateral to sell now, in tokens. */
   sellTokens: number;
   chunkCount: number;
@@ -226,14 +264,16 @@ export interface DefenseDecision {
 }
 
 export function clampDefenseDecision(
-  raw: { action?: string; unwindPct?: number; chunkCount?: number; reasoning?: string },
+  raw: { action?: string; unwindPct?: number; chunkCount?: number; reasoning?: string; verdict?: string },
   ctx: DefenseContext,
   modelUsed: string
 ): DefenseDecision {
   const notes: string[] = [];
   let action = (raw.action ?? "").toUpperCase() as DefenseDecision["action"];
   if (!["HOLD", "PARTIAL_UNWIND", "CHUNKED_LIQUIDATION"].includes(action)) {
-    action = ctx.health < 1 ? "CHUNKED_LIQUIDATION" : "HOLD";
+    // Safe default without the model: hold when the rulebook permits it (the pool may be
+    // manipulated), otherwise liquidate below 1.0.
+    action = ctx.health < 1 && !ctx.holdAllowed ? "CHUNKED_LIQUIDATION" : "HOLD";
     if (modelUsed.startsWith("rules-only")) notes.push("Fixed rules decided (AI unavailable)");
     else notes.push("Model returned no valid action; fixed rules decided");
   }
@@ -282,13 +322,16 @@ export function clampDefenseDecision(
     chunkCount = 0;
   }
 
+  const verdictRaw = String(raw.verdict ?? "").toUpperCase();
+  const verdict: MoveVerdict | undefined = ["MANUFACTURED_DUMP", "REAL_MOVE", "UNSURE"].includes(verdictRaw)
+    ? (verdictRaw as MoveVerdict)
+    : undefined;
   return {
     action,
+    verdict,
     sellTokens,
     chunkCount,
-    reasoning:
-      (raw.reasoning ?? "").trim() ||
-      `Loan #${ctx.loanId} exit health ${ctx.health.toFixed(3)} against a warning level of ${ctx.warningHealth.toFixed(2)}.`,
+    reasoning: checkedDefenseReasoning(raw.reasoning ?? "", ctx, action, sellTokens, chunkCount),
     modelUsed,
     clampedByGuardrail: notes.some((n) => !n.startsWith("Held below")),
     guardrailNote: notes.length > 0 ? notes.join("; ") : undefined,
@@ -366,7 +409,7 @@ export class StrategyAgent {
       {
         role: "Ko-Rema defense agent on Hedera",
         instruction:
-          "An open loan's exit-based health is low. Decide what to do now. Health = (real SaucerSwap sell value x liquidation threshold) / debt. Below 1.0 the loan is liquidated by default; you choose how many chunks (more chunks = less price impact but more time exposed). The ONE exception: if facts say holding is allowed, the pool has probably been dumped on purpose to force liquidations, and you may HOLD instead of selling into it. Decide whether the evidence supports that. Between 1.0 and the warning level you may HOLD or sell part of the collateral early (PARTIAL_UNWIND, up to 50%) to repay debt before it gets worse. Use the orderbook skew, spread, trade velocity and the quote ladder. Return ONLY JSON matching outputSchema. In reasoning, only use numbers from facts.",
+          "An open loan's exit-based health is low. First judge the price move from the evidence: is it a MANUFACTURED_DUMP (someone pushed the SaucerSwap pool down to force liquidations while the wider market did not move), a REAL_MOVE (the market really fell), or UNSURE? Weigh the gap between the pool and the exchange prices, whether the exchange sources agree with each other, the orderbook skew, spread and recent trades, and the quote ladder. Then act. Health = (real SaucerSwap sell value x liquidation threshold) / debt. Below 1.0 you must liquidate (you choose the number of chunks: more chunks, less price impact, more time exposed) UNLESS guardrails.holdAllowed is true, in which case you may HOLD rather than sell into a pool you judge manipulated; if you judge the move real, liquidate. Between 1.0 and the warning level you may HOLD or sell up to 50% early (PARTIAL_UNWIND). Return ONLY JSON matching outputSchema. In reasoning, only use numbers that appear in facts.",
         facts: ctx.facts,
         quoteLadder: ctx.quoteLadder,
         orderbook: ctx.telemetry,
@@ -378,6 +421,7 @@ export class StrategyAgent {
           maxChunks: Math.max(8, ctx.minChunks),
         },
         outputSchema: {
+          verdict: "MANUFACTURED_DUMP | REAL_MOVE | UNSURE",
           action: "HOLD | PARTIAL_UNWIND | CHUNKED_LIQUIDATION",
           unwindPct: "0-50, only for PARTIAL_UNWIND",
           chunkCount: "integer minChunks..maxChunks, only for CHUNKED_LIQUIDATION",
@@ -389,7 +433,11 @@ export class StrategyAgent {
     );
 
     let modelUsed = this.modelName();
-    let raw: { action?: string; unwindPct?: number; chunkCount?: number; reasoning?: string } = {};
+    let raw: { action?: string; unwindPct?: number; chunkCount?: number; reasoning?: string; verdict?: string } = {};
+    // Absurd inputs (for example a replayed oracle at 1e22) never reach the model.
+    const sane =
+      Number.isFinite(ctx.debtUsdc) && ctx.debtUsdc < 1e9 && (ctx.cexHealth === undefined || ctx.cexHealth < 1e4);
+    if (!sane) return clampDefenseDecision({}, ctx, "rules-only (inputs out of range)");
     try {
       const text = await this.complete(prompt);
       raw = JSON.parse(text.replace(/^```json\s*/i, "").replace(/```$/i, "").trim());

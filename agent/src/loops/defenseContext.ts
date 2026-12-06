@@ -78,8 +78,8 @@ export function assessDefense(
         : heldMinutes >= policy.maxHoldMinutes
           ? `Already held ${Math.round(heldMinutes)} minutes, the limit is ${policy.maxHoldMinutes}.`
           : state.def.symbol === "HBARX"
-            ? `HBARX trades ${(poolDiscountBps / 100).toFixed(1)}% below what Stader redeems it for, while health at the redemption value is ${cexHealth.toFixed(3)}: a temporary depeg, not a real loss.`
-            : `Pool is ${(poolDiscountBps / 100).toFixed(1)}% below the exchanges while the exchange health is ${cexHealth.toFixed(3)}: the dump looks manufactured.`;
+            ? `HBARX trades ${(poolDiscountBps / 100).toFixed(1)}% below what Stader redeems it for, while health at the redemption value is ${cexHealth.toFixed(3)}.`
+            : `Pool is ${(poolDiscountBps / 100).toFixed(1)}% below the exchanges while the exchange health is ${cexHealth.toFixed(3)}.`;
 
   const cap = computeLiquidationCapacityUsdc(state.quoteV2AtSize, state.v3Bids, policy.maxSlippageBps, loan.collateralAmount);
   const maxChunkTokens = Math.max(cap.maxCollateralTokens, 1e-6);
@@ -90,6 +90,7 @@ export function assessDefense(
     `Real SaucerSwap sell value for all collateral now: $${exitQuote.bestExitUsdc.toFixed(2)}. Exit health ${health.toFixed(3)} (warning below ${WARNING_HEALTH.toFixed(2)}, liquidation below 1.000).`,
     `Value at the exchange price (${state.oracleSource}): $${oracleValue.toFixed(2)}. Exchange health ${cexHealth.toFixed(3)}.`,
     `The pool is ${(poolDiscountBps / 100).toFixed(1)}% below the exchange price.`,
+    `Recent SaucerSwap order book: ${state.v3Telemetry.recentTradeCount} trades, $${Math.round(state.v3Telemetry.recentVolumeUsdc)} volume, bid/ask skew ${state.v3Telemetry.bidAskSkew.toFixed(2)}, spread ${state.v3Telemetry.spreadBps} bps.`,
     `Largest single sale inside the ${(policy.maxSlippageBps / 100).toFixed(1)}% slippage cap: ${cap.maxCollateralTokens} ${state.def.symbol}.`,
     ...(state.def.symbol === "HBARX"
       ? [
@@ -97,8 +98,8 @@ export function assessDefense(
         ]
       : []),
     holdAllowed
-      ? `Holding is allowed: ${holdReason} You may hold for up to ${Math.max(0, Math.round(policy.maxHoldMinutes - heldMinutes))} more minutes.`
-      : `Holding is not allowed: ${holdReason}`,
+      ? `The rulebook permits a hold here (pool at least ${(policy.minPoolDiscountBps / 100).toFixed(0)}% below the exchanges, exchange health at least ${policy.holdMinCexHealth}, ${Math.max(0, Math.round(policy.maxHoldMinutes - heldMinutes))} minutes of hold time left). Whether to use it is your call.`
+      : `The rulebook does not permit a hold: ${holdReason}`,
   ];
 
   return {

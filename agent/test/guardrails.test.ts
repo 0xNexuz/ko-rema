@@ -203,3 +203,41 @@ describe("opening health, exposure and reason codes", () => {
     expect(d.chunkCount).toBeGreaterThanOrEqual(12);
   });
 });
+
+describe("safe default when the model is unavailable", () => {
+  const base = {
+    loanId: 11,
+    symbol: "SAUCE",
+    health: 0.69,
+    warningHealth: 1.15,
+    collateralAmount: 50_000,
+    debtUsdc: 246,
+    exitValueUsdc: 217,
+    minChunks: 2,
+    facts: ["Exit health 0.690.", "Exchange health 1.250."],
+    quoteLadder: [],
+    telemetry: TELEMETRY,
+  };
+
+  it("holds through a suspected dump when the rulebook permits it, even with no model answer", () => {
+    const d = clampDefenseDecision({}, { ...base, holdAllowed: true, holdReason: "Pool is 45.0% below the exchanges." }, "rules-only (AI unavailable)");
+    expect(d.action).toBe("HOLD");
+    expect(d.sellTokens).toBe(0);
+  });
+
+  it("still liquidates with no model answer when the rulebook does not permit a hold", () => {
+    const d = clampDefenseDecision({}, { ...base, holdAllowed: false }, "rules-only (AI unavailable)");
+    expect(d.action).toBe("CHUNKED_LIQUIDATION");
+  });
+
+  it("lets the model choose to liquidate even when a hold is permitted", () => {
+    const d = clampDefenseDecision({ action: "CHUNKED_LIQUIDATION", chunkCount: 3, verdict: "REAL_MOVE" }, { ...base, holdAllowed: true }, "test");
+    expect(d.action).toBe("CHUNKED_LIQUIDATION");
+    expect(d.verdict).toBe("REAL_MOVE");
+  });
+
+  it("rewrites defense reasoning that invents numbers", () => {
+    const d = clampDefenseDecision({ action: "HOLD", reasoning: "Pool is 99.9% below, worth $500000000." }, { ...base, holdAllowed: true }, "test");
+    expect(d.reasoning).not.toContain("500000000");
+  });
+});
