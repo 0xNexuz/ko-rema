@@ -418,6 +418,10 @@ export default function BorrowPage() {
         <HowItDecides />
       </Reveal>
 
+      <Reveal>
+        <AgentActivity />
+      </Reveal>
+
       {ensPaused && (
         <div role="alert" className="box fade-up overflow-hidden bg-signal text-paper">
           <div className="hazard hazard-slide h-3 w-full text-ink" aria-hidden />
@@ -727,9 +731,6 @@ export default function BorrowPage() {
 
       <Reveal>
         <MainnetProof />
-      </Reveal>
-      <Reveal>
-        <AgentActivity />
       </Reveal>
       <Reveal>
         <EnsSection />

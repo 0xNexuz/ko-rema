@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ArrowRight, ExternalLink } from "lucide-react";
+import { Reveal } from "@/lib/motion";
 
 const MAIN = "https://hashscan.io/mainnet";
 const TEST = "https://hashscan.io/testnet";
@@ -40,27 +41,51 @@ const MAINNET_STEPS = [
 
 export function MainnetProof() {
   return (
-    <section className="space-y-6">
-      <SectionHead kicker="Not a testnet toy" title="It already ran on mainnet">
-        Testnet is where you try it. To prove the same code holds with real money, the agent ran one small loan
-        end to end on Hedera mainnet. Every step is a real transaction you can open.
-      </SectionHead>
-      <ol className="grid gap-px border-[1.5px] border-ink bg-ink md:grid-cols-2 lg:grid-cols-3">
+    <section className="grid gap-8 lg:grid-cols-12 lg:gap-10">
+      <div className="lg:col-span-5">
+        <div className="lg:sticky lg:top-32">
+          <div className="label text-signal">Proven with real USDC</div>
+          <h2 className="mt-2 font-display text-4xl uppercase leading-none sm:text-5xl">It already ran on mainnet</h2>
+          <p className="mt-4 max-w-[48ch] text-[15px] leading-relaxed text-ink/85">
+            Testnet is where you try it. To prove the same code holds with real money, the agent ran one small loan
+            end to end on Hedera mainnet. Every step is a real transaction you can open.
+          </p>
+          <div className="box mt-6 bg-ink p-5 text-paper">
+            <div className="label text-paper/65">The borrower asked for</div>
+            <div className="mt-1 font-mono text-2xl text-paper/60 line-through decoration-signal decoration-2">1.50 USDC</div>
+            <div className="label mt-4 text-paper/65">The agent lent</div>
+            <div className="mt-1 font-display text-5xl uppercase leading-none text-coin">1.18 USDC</div>
+            <p className="mt-3 text-[13px] leading-relaxed text-paper/75">
+              Because the collateral would only sell for $1.63 on SaucerSwap. It wrote that reason to Hedera before it acted.
+            </p>
+          </div>
+        </div>
+      </div>
+      <ol className="relative lg:col-span-7">
+        <span className="absolute bottom-3 left-[15px] top-3 w-[1.5px] bg-ink" aria-hidden />
         {MAINNET_STEPS.map((s, i) => (
-          <li key={s.label} className={`p-5 ${i === 3 ? "bg-ink text-paper" : "bg-paper"}`}>
-            <div className={`font-mono text-xs ${i === 3 ? "text-coin" : "text-signal"}`}>{String(i + 1).padStart(2, "0")}</div>
-            <div className="mt-2 font-display text-2xl uppercase leading-tight">{s.what}</div>
-            <p className={`mt-2 text-[14px] leading-relaxed ${i === 3 ? "text-paper/85" : "text-ink/80"}`}>{s.detail}</p>
-            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
-              <Ext href={s.href} light={i === 3}>
-                {s.label} on HashScan
-              </Ext>
-              {s.extra && (
-                <Ext href={s.extra.href} light={i === 3}>
-                  {s.extra.label}
-                </Ext>
-              )}
-            </div>
+          <li key={s.label} className="relative pb-7 pl-12 last:pb-0">
+            <Reveal delay={i * 70}>
+              <span
+                className={`absolute left-0 top-0 flex h-8 w-8 items-center justify-center border-[1.5px] border-ink font-mono text-[11px] ${i === 3 ? "bg-coin" : "bg-paper"}`}
+              >
+                {String(i + 1).padStart(2, "0")}
+              </span>
+              <div className={i === 3 ? "box bg-ink p-4 text-paper" : ""}>
+                <div className="font-display text-2xl uppercase leading-tight">{s.what}</div>
+                <p className={`mt-1.5 max-w-[60ch] text-[14px] leading-relaxed ${i === 3 ? "text-paper/85" : "text-ink/80"}`}>{s.detail}</p>
+                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                  <Ext href={s.href} light={i === 3}>
+                    {s.label} on HashScan
+                  </Ext>
+                  {s.extra && (
+                    <Ext href={s.extra.href} light={i === 3}>
+                      {s.extra.label}
+                    </Ext>
+                  )}
+                </div>
+              </div>
+            </Reveal>
           </li>
         ))}
       </ol>

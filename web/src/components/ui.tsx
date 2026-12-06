@@ -38,17 +38,21 @@ export function PageHeader({
         </div>
         {action}
       </div>
-      <h1 className="mt-5 font-display text-[clamp(2.6rem,9vw,5.5rem)] uppercase leading-[0.98]">
-        <span className="line-mask">
-          <span>{title}</span>
-        </span>
-        <span className="line-mask">
-          <span className="outline-text" style={{ ["--d" as string]: "90ms" }}>
-            {outline}
+      <div className="mt-5 grid gap-5 lg:grid-cols-12 lg:items-end lg:gap-10">
+        <h1 className="font-display text-[clamp(2.6rem,9vw,5.5rem)] uppercase leading-[0.98] lg:col-span-6">
+          <span className="line-mask">
+            <span>{title}</span>
           </span>
-        </span>
-      </h1>
-      <p className="mt-4 max-w-[62ch] text-[15px] leading-relaxed text-ink/85">{children}</p>
+          <span className="line-mask">
+            <span className="outline-text" style={{ ["--d" as string]: "90ms" }}>
+              {outline}
+            </span>
+          </span>
+        </h1>
+        <p className="fade-up max-w-[62ch] text-[15px] leading-relaxed text-ink/85 lg:col-span-6 lg:pb-2" style={{ ["--d" as string]: "200ms" }}>
+          {children}
+        </p>
+      </div>
     </header>
   );
 }
