@@ -59,7 +59,12 @@ export function eventLine(log: LogEntry): { title: string; body: string; tone: "
   const p = (r.payload || {}) as Record<string, unknown>;
   const m = r.market || "";
   const loan = r.loanId != null ? `loan #${r.loanId}` : "";
-  const why = (r.rationale || "").replace(/\s+/g, " ").trim();
+  const why = (r.rationale || "")
+    .replace(/\s+/g, " ")
+    .replace(/\s*due to [A-Z][A-Z0-9_.+e-]{5,}\.?/g, ".")
+    .replace(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9.+e-]+)+\b/g, "")
+    .replace(/\s+\./g, ".")
+    .trim();
   switch (r.eventType) {
     case "UNDERWRITE_DECISION": {
       const action = String(p.action || "");

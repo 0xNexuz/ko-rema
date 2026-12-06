@@ -80,6 +80,8 @@ export function AgentActivity() {
     .sort((a, b) => Number(b.consensusTimestamp) - Number(a.consensusTimestamp))
     .map((l) => ({ l, line: eventLine(l) }))
     .filter((x) => x.line)
+    // The same event is written to the agent's topic and the market's topic; show it once.
+    .filter((x, i, all) => !all.slice(0, i).some((y) => y.line!.title === x.line!.title && Math.abs(Number(y.l.consensusTimestamp) - Number(x.l.consensusTimestamp)) < 300))
     .slice(0, 6);
 
   return (
