@@ -91,11 +91,21 @@ export class MarketDataService {
     if (onChain !== null) this.pausedMarkets.set(marketKey, onChain);
   }
 
-  async loadMarketState(marketKey: MarketKey, exactSizes: number[] = []): Promise<LiveMarketState> {
+  /**
+   * @param opts.cleanOracle read the independent exchange price even while an attack replay is
+   *   writing to the testnet MockOracle (the scenario lab always starts from clean prices).
+   */
+  async loadMarketState(
+    marketKey: MarketKey,
+    exactSizes: number[] = [],
+    opts: { cleanOracle?: boolean } = {}
+  ): Promise<LiveMarketState> {
     const def = this.config.markets[marketKey];
 
     const [oracleReading, v2Cal, v3Snap, , attackCost] = await Promise.all([
-      this.oracle.getPrice(marketKey, def.tokenAddress),
+      opts.cleanOracle
+        ? this.oracle.getIndependentPrice(marketKey)
+        : this.oracle.getPrice(marketKey, def.tokenAddress),
       this.v2.calibrateLiveMarket(marketKey, def.tokenAddress),
       this.v3.fetchOrderbookSnapshot(def.symbol),
       this.refreshPaused(marketKey, def.tokenAddress),
@@ -171,6 +181,7 @@ export class MarketDataService {
       v2DepthUsdc: v2Cal.impliedReserveUsdc,
       v3BidDepthUsdc: v3Snap.telemetry.bidDepthUsdc,
       attackCostUsd: attackCost?.totalCostUsd,
+      attackCostIsLowerBound: attackCost?.isLowerBound,
       orderbookTelemetry: v3Snap.telemetry,
       updatedAt: new Date().toISOString(),
     };

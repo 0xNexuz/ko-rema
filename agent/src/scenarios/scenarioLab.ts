@@ -78,6 +78,7 @@ export interface ScenarioResult {
     model: string;
     guardrailNote?: string;
     reasonCode?: string;
+    verdict?: string;
   };
   hcsRef?: string;
   ranAt: string;
@@ -122,7 +123,8 @@ export class ScenarioLab {
     if (cached && Date.now() - cached.at < 60_000) return cached.result;
 
     const sc = SCENARIOS[kind];
-    const live = await this.marketData.loadMarketState(sc.market);
+    // Always start from clean prices, even if a live attack replay is running on SAUCE right now.
+    const live = await this.marketData.loadMarketState(sc.market, [], { cleanOracle: true });
     const def = live.def;
     const ltvCeiling = this.marketData.ltvCeilingBps(sc.market);
     const result =
@@ -172,6 +174,7 @@ export class ScenarioLab {
       v2RouteDescription: st.v2RouteDescription,
       marketOpenDebtUsdc: openDebt,
       attackCostUsdc: attackCost,
+      attackCostSafetyFactor: this.config.risk.attackCostSafetyFactor ?? 0.5,
     });
     if (live.attackCost) {
       det.attackCostUsdc = live.attackCost.totalCostUsd;
@@ -212,7 +215,7 @@ export class ScenarioLab {
     ];
     if (attackCost !== undefined) {
       evidence.push(
-        `Faking SAUCE up ${live.attackCost!.targetRisePct}% on SaucerSwap, Gate and MEXC costs about ${usd(attackCost)} right now, so Ko-Rema keeps total SAUCE lending under ${usd(attackCost * 0.5)}.`
+        `Faking SAUCE up ${live.attackCost!.targetRisePct}% on SaucerSwap, Gate and MEXC takes ${live.attackCost!.isLowerBound ? "at least " : "about "}${usd(attackCost)} of buying right now, so Ko-Rema keeps total SAUCE lending under ${usd(attackCost * (this.config.risk.attackCostSafetyFactor ?? 0.5))}.`
       );
     }
     if (openDebt) evidence.push(`Already lent against SAUCE: ${usd(openDebt)}.`);
@@ -285,6 +288,7 @@ export class ScenarioLab {
         action,
         sellTokens: decision.sellTokens,
         chunks: decision.chunkCount,
+        verdict: decision.verdict,
         reasoning: decision.reasoning,
         model: decision.modelUsed,
         guardrailNote: decision.guardrailNote,
