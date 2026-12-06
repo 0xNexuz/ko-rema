@@ -8,7 +8,7 @@ Ko-Rema is an AI lending agent on Hedera. You deposit HBARX, HBAR or SAUCE and b
 
 **Live app:** [korema.vercel.app](https://korema.vercel.app) · **Repository:** [0xNexuz/ko-rema](https://github.com/0xNexuz/ko-rema) · **Agent status:** [ko-rema-agent.onrender.com/health](https://ko-rema-agent.onrender.com/health)
 
-Built for [ETHGlobal Agentic Markets](https://ethglobal.com/events/agenticmarkets). Prize tracks: **Hedera, Smartest DeFi Agent** and **ENS, Best Integration of AI Agents with ENSv2**.
+Built for [ETHGlobal Agentic Markets](https://ethglobal.com/events/agenticmarkets). Prize tracks: **Hedera, Smartest DeFi Agent** and **ENS, Best Integration of AI Agents with ENSv2**. How we used AI to build it, and why the first five commits landed together: [AI_USAGE.md](AI_USAGE.md).
 
 ![Ko-Rema home page](docs/images/hero.jpg)
 
