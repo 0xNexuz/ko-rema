@@ -293,6 +293,18 @@ export default function BorrowPage() {
     }
   }
 
+  /** Reads the wallet's balance of the selected collateral straight from the chain, or null if it can't. */
+  async function readBalance(): Promise<number | null> {
+    if (!signer || !address || !activeMarket) return null;
+    try {
+      const token = new ethers.Contract(activeMarket.tokenAddress, ERC20_MINIMAL_ABI, signer.provider);
+      const raw: bigint = await token.balanceOf(address);
+      return Number(ethers.formatUnits(raw, activeMarket.decimals));
+    } catch {
+      return null;
+    }
+  }
+
   async function handleFaucet() {
     if (!address) {
       await connectHashPack();
@@ -300,6 +312,7 @@ export default function BorrowPage() {
     }
     setFaucetBusy(true);
     setFaucetNote(null);
+    const before = (await readBalance()) ?? 0;
     try {
       const r = await requestFaucet({ address, marketKey });
       setFaucetNote({
@@ -308,7 +321,23 @@ export default function BorrowPage() {
       });
       [3000, 7000, 12000].forEach((ms) => setTimeout(loadBalance, ms));
     } catch (err) {
-      setFaucetNote({ ok: false, text: err instanceof Error ? err.message : "Please try again in a minute." });
+      // Minting and sending gas takes a few seconds on chain, and a slow connection can drop before the
+      // agent answers even though the tokens were sent. Check the wallet itself before calling it a failure.
+      let after: number | null = null;
+      for (let i = 0; i < 10; i++) {
+        await new Promise((z) => setTimeout(z, 3000));
+        after = await readBalance();
+        if (after != null && after > before) break;
+      }
+      if (after != null && after > before) {
+        setBalance(after);
+        setFaucetNote({
+          ok: true,
+          text: `${Math.round(after - before).toLocaleString("en-US")} test ${sym} are in your wallet, with a little HBAR for gas. Now ask for a loan below.`,
+        });
+      } else {
+        setFaucetNote({ ok: false, text: err instanceof Error ? err.message : "Please try again in a minute." });
+      }
     } finally {
       setFaucetBusy(false);
     }
