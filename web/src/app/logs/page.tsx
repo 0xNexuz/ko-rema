@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { fetchLogs, LogEntry } from "@/lib/api";
+import { eventLine } from "@/lib/plain";
 import { Notice, PageHeader } from "@/components/ui";
 import { PixelAgent, PixelWindow } from "@/components/art/PixelAgent";
 
@@ -114,12 +115,13 @@ export default function LogsPage() {
 
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                    <span className={`chip ${tone}`}>{entry.record.eventType}</span>
+                    <span className={`chip ${tone}`}>{String(entry.record.eventType).replace(/_/g, " ").toLowerCase()}</span>
+                    <span className="text-[15px] font-semibold">{eventLine(entry)?.title}</span>
                     <span className="break-all font-mono text-xs">{entry.record.ensName}</span>
                   </div>
 
                   <p className="mt-3 max-w-[75ch] text-[15px] leading-relaxed">
-                    {entry.record.rationale}
+                    {eventLine(entry)?.body || entry.record.rationale}
                   </p>
 
                   <div className="mt-3 break-all font-mono text-[11px] text-ink/70">
