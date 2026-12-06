@@ -10,6 +10,8 @@
     "web"
   ],
   "scripts": {
+    "verify": "npx tsx scripts/find-by-name.ts",
+    "credit": "npx tsx scripts/read-credit.ts",
     "build:shared": "npm --workspace=shared run build",
     "compile:contracts": "npm --workspace=contracts run compile",
     "test:contracts": "npm --workspace=contracts run test",

@@ -16,6 +16,11 @@ Built for [ETHGlobal Agentic Markets](https://ethglobal.com/events/agenticmarket
 
 **For judges, no wallet needed:** [replay the Bonzo attack](https://korema.vercel.app) (one button on the home page) · [try to fool it in the Lab](https://korema.vercel.app/lab) · [the agent's ENS identity and rulebook](https://korema.vercel.app/agent) · [its decision log on HashScan](https://hashscan.io/testnet/topic/0.0.11742474)
 
+**Check it from your terminal, no keys needed** (after `npm install`):
+
+- `npm run verify` finds the agent from the name `agent.ko-rema.eth` alone, then asks it for a live quote.
+- `npm run credit -- <wallet address>` reads any borrower's credit name on ENS. Your credit follows you by name: any lender can read it and price you from it, not only Ko-Rema.
+
 ![Ko-Rema home page](docs/images/hero.jpg)
 
 ---
